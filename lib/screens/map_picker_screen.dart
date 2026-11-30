@@ -239,14 +239,18 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     _mapController.move(_selectedPoint, _zoomForRadius(meters));
   }
 
-  String _googleTileUrl(AppLocalizations l10n) {
-    final lang = l10n.isArabic ? 'ar' : 'en';
-    final lyrs = switch (_layerStyle) {
-      _MapLayerStyle.streets => 'm',
-      _MapLayerStyle.satellite => 'y',
-      _MapLayerStyle.terrain => 'p',
-    };
-    return 'https://mt1.google.com/vt/lyrs=$lyrs&hl=$lang&x={x}&y={y}&z={z}';
+  String _tileUrl() {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    switch (_layerStyle) {
+      case _MapLayerStyle.streets:
+        return isDark
+            ? 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+            : 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+      case _MapLayerStyle.satellite:
+        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+      case _MapLayerStyle.terrain:
+        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}';
+    }
   }
 
   void _cycleOrPickLayer(AppLocalizations l10n) {
@@ -351,10 +355,10 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             ),
             children: [
               TileLayer(
-                urlTemplate: _googleTileUrl(l10n),
+                urlTemplate: _tileUrl(),
                 fallbackUrl: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                maxZoom: 20,
-                maxNativeZoom: 20,
+                maxZoom: 19,
+                maxNativeZoom: 19,
                 userAgentPackageName: 'com.galarmy.galarmy',
               ),
               CircleLayer(

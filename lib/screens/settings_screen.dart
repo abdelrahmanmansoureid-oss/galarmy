@@ -51,7 +51,19 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!outcome.isSuccess && !outcome.cancelled) {
       final msg = outcome.errorMessage ?? l10n.t('google_signin_failed');
       setState(() => _googleStatusNote = msg);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(l10n.t('google_backup')),
+          content: Text(msg),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
     }
   }
 
