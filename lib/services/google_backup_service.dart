@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
+import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 
@@ -17,8 +18,25 @@ class GoogleBackupPayload {
   });
 }
 
+class GoogleSignInOutcome {
+  final GoogleSignInAccount? account;
+  final bool cancelled;
+  final String? errorMessage;
+
+  const GoogleSignInOutcome({
+    this.account,
+    this.cancelled = false,
+    this.errorMessage,
+  });
+
+  bool get isSuccess => account != null;
+}
+
 class GoogleBackupService {
   static const String _backupFileName = 'galarmy_backup_v1.json';
+  static const String androidPackageName = 'com.galarmy.galarmy';
+  static const String androidDebugSha1 =
+      '18:DC:35:73:7E:97:24:95:E8:F3:CF:F0:95:C9:91:FE:BB:44:EE:66';
 
   GoogleSignIn? _googleSignIn;
   GoogleSignInAccount? _currentUser;
@@ -49,11 +67,42 @@ class GoogleBackupService {
     }
   }
 
-  Future<GoogleSignInAccount?> signIn() async {
+  Future<GoogleSignInOutcome> signIn() async {
     final client = _ensureClient();
-    if (client == null) return null;
-    _currentUser = await client.signIn();
-    return _currentUser;
+    if (client == null) {
+      return const GoogleSignInOutcome(
+        errorMessage:
+            'Google Sign-In client could not initialize. Check iOS GIDClientID / Android OAuth configuration.',
+      );
+    }
+
+    try {
+      final account = await client.signIn();
+      _currentUser = account;
+      if (account == null) {
+        return const GoogleSignInOutcome(cancelled: true);
+      }
+      return GoogleSignInOutcome(account: account);
+    } on PlatformException catch (e) {
+      final msg = '${e.code}: ${e.message ?? ''}';
+      if (msg.contains('ApiException: 10') ||
+          e.code == 'sign_in_failed' && msg.contains('10')) {
+        return const GoogleSignInOutcome(
+          errorMessage:
+              'Google OAuth not configured for this APK (ApiException: 10). Register $androidPackageName + SHA-1 in Google Cloud Console, or use Export/Restore Backup File below.',
+        );
+      }
+      if (msg.contains('ApiException: 7') || msg.contains('network_error')) {
+        return const GoogleSignInOutcome(
+          errorMessage: 'Network error during Google Sign-In.',
+        );
+      }
+      return GoogleSignInOutcome(
+        errorMessage: e.message ?? e.code,
+      );
+    } catch (e) {
+      return GoogleSignInOutcome(errorMessage: e.toString());
+    }
   }
 
   Future<void> signOut() async {
@@ -71,6 +120,29 @@ class GoogleBackupService {
     return drive.DriveApi(authClient);
   }
 
+  static String encodeBackupJson({
+    required List<LocationAlarm> alarms,
+    required AppSettings settings,
+  }) {
+    return const JsonEncoder.withIndent('  ').convert({
+      'version': 1,
+      'updatedAt': DateTime.now().toIso8601String(),
+      'alarms': alarms.map((a) => a.toJson()).toList(),
+      'settings': settings.toJson(),
+    });
+  }
+
+  static GoogleBackupPayload decodeBackupJson(String rawJson) {
+    final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+    final alarms = (decoded['alarms'] as List<dynamic>? ?? const [])
+        .map((e) => LocationAlarm.fromJson(e as Map<String, dynamic>))
+        .toList();
+    final settings = decoded['settings'] != null
+        ? AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>)
+        : const AppSettings();
+    return GoogleBackupPayload(alarms: alarms, settings: settings);
+  }
+
   Future<void> uploadBackup({
     required List<LocationAlarm> alarms,
     required AppSettings settings,
@@ -80,12 +152,7 @@ class GoogleBackupService {
       throw StateError('Not signed in to Google.');
     }
 
-    final payload = jsonEncode({
-      'version': 1,
-      'updatedAt': DateTime.now().toIso8601String(),
-      'alarms': alarms.map((a) => a.toJson()).toList(),
-      'settings': settings.toJson(),
-    });
+    final payload = encodeBackupJson(alarms: alarms, settings: settings);
     final bytes = utf8.encode(payload);
     final media = drive.Media(Stream.value(bytes), bytes.length);
 
@@ -136,14 +203,6 @@ class GoogleBackupService {
       chunks.addAll(chunk);
     }
 
-    final decoded = jsonDecode(utf8.decode(chunks)) as Map<String, dynamic>;
-    final alarms = (decoded['alarms'] as List<dynamic>? ?? const [])
-        .map((e) => LocationAlarm.fromJson(e as Map<String, dynamic>))
-        .toList();
-    final settings = decoded['settings'] != null
-        ? AppSettings.fromJson(decoded['settings'] as Map<String, dynamic>)
-        : const AppSettings();
-
-    return GoogleBackupPayload(alarms: alarms, settings: settings);
+    return decodeBackupJson(utf8.decode(chunks));
   }
 }

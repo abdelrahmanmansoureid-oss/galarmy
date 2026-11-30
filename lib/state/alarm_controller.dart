@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/app_settings.dart';
 import '../models/location_alarm.dart';
@@ -27,6 +29,9 @@ class AlarmController extends ChangeNotifier {
   Position? _currentPosition;
   LocationPermission _permission = LocationPermission.denied;
   bool _locationServiceEnabled = true;
+  bool _notificationGranted = false;
+  bool _batteryOptimizationIgnored = false;
+  bool _exactAlarmGranted = true;
   bool _isMonitoring = false;
   bool _isLoading = true;
   bool _isSyncingGoogle = false;
@@ -57,6 +62,9 @@ class AlarmController extends ChangeNotifier {
   Position? get currentPosition => _currentPosition;
   LocationPermission get permission => _permission;
   bool get locationServiceEnabled => _locationServiceEnabled;
+  bool get notificationGranted => _notificationGranted;
+  bool get batteryOptimizationIgnored => _batteryOptimizationIgnored;
+  bool get exactAlarmGranted => _exactAlarmGranted;
   bool get isMonitoring => _isMonitoring;
   bool get isLoading => _isLoading;
   bool get isSyncingGoogle => _isSyncingGoogle;
@@ -141,6 +149,14 @@ class AlarmController extends ChangeNotifier {
     try {
       _locationServiceEnabled = await Geolocator.isLocationServiceEnabled();
       _permission = await Geolocator.checkPermission();
+      if (!kIsWeb) {
+        _notificationGranted = await Permission.notification.isGranted;
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          _batteryOptimizationIgnored =
+              await Permission.ignoreBatteryOptimizations.isGranted;
+          _exactAlarmGranted = await Permission.scheduleExactAlarm.isGranted;
+        }
+      }
       if (hasAnyLocationPermission && _locationServiceEnabled) {
         _currentPosition ??= await Geolocator.getLastKnownPosition();
         if (hasAnyEnabledLocationAlarm) {
@@ -156,17 +172,39 @@ class AlarmController extends ChangeNotifier {
   Future<bool> requestLocationAndNotificationPermissions() async {
     try {
       await _notifications.requestPermissions();
+      if (!kIsWeb) {
+        await Permission.notification.request();
+      }
     } catch (_) {}
 
     _locationServiceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!_locationServiceEnabled) {
-      notifyListeners();
+      await refreshPermissionStatus();
       return false;
     }
 
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) {
       perm = await Geolocator.requestPermission();
+    }
+
+    // Request Always/Background location if foreground location was just allowed.
+    if (perm == LocationPermission.whileInUse) {
+      try {
+        await Permission.locationAlways.request();
+        perm = await Geolocator.checkPermission();
+      } catch (_) {}
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        if (!await Permission.scheduleExactAlarm.isGranted) {
+          await Permission.scheduleExactAlarm.request();
+        }
+        if (!await Permission.ignoreBatteryOptimizations.isGranted) {
+          await Permission.ignoreBatteryOptimizations.request();
+        }
+      } catch (_) {}
     }
 
     _permission = perm;
@@ -179,12 +217,50 @@ class AlarmController extends ChangeNotifier {
           ),
         );
       } catch (_) {}
-      if (hasAnyEnabledAlarm) {
-        await startMonitoring();
-      }
+      await _syncMonitoringState();
     }
-    notifyListeners();
+    await refreshPermissionStatus();
     return hasAnyLocationPermission;
+  }
+
+  Future<void> requestBackgroundLocationPermission() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.whileInUse) {
+        await Permission.locationAlways.request();
+      } else if (perm == LocationPermission.deniedForever) {
+        await openAppSettings();
+      }
+    } catch (_) {}
+    await refreshPermissionStatus();
+  }
+
+  Future<void> requestNotificationPermission() async {
+    try {
+      await _notifications.requestPermissions();
+      final status = await Permission.notification.request();
+      if (status.isPermanentlyDenied) {
+        await openAppSettings();
+      }
+    } catch (_) {}
+    await refreshPermissionStatus();
+  }
+
+  Future<void> requestBatteryOptimizationPermission() async {
+    try {
+      await Permission.ignoreBatteryOptimizations.request();
+    } catch (_) {}
+    await refreshPermissionStatus();
+  }
+
+  Future<void> requestExactAlarmPermission() async {
+    try {
+      await Permission.scheduleExactAlarm.request();
+    } catch (_) {}
+    await refreshPermissionStatus();
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -207,15 +283,27 @@ class AlarmController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> signInWithGoogle() async {
-    try {
-      final account = await _googleBackup.signIn();
-      notifyListeners();
-      return account != null;
-    } catch (_) {
-      notifyListeners();
-      return false;
-    }
+  Future<GoogleSignInOutcome> signInWithGoogle() async {
+    final outcome = await _googleBackup.signIn();
+    notifyListeners();
+    return outcome;
+  }
+
+  String exportBackupJson() {
+    return GoogleBackupService.encodeBackupJson(
+      alarms: _alarms,
+      settings: _settings,
+    );
+  }
+
+  Future<void> importBackupJson(String rawJson) async {
+    final payload = GoogleBackupService.decodeBackupJson(rawJson);
+    _alarms = payload.alarms;
+    _settings = payload.settings.copyWith(lastSyncedAt: DateTime.now());
+    await _storage.saveAlarms(_alarms);
+    await _storage.saveSettings(_settings);
+    await _syncMonitoringState();
+    notifyListeners();
   }
 
   Future<void> signOutGoogle() async {

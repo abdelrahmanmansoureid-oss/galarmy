@@ -110,6 +110,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Alarm Time'), findsOneWidget);
+      expect(find.textContaining('Rings in'), findsOneWidget);
       expect(find.text('Target Location & Radius'), findsNothing);
     });
   });
