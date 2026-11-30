@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/mission_config.dart';
 import '../theme/app_theme.dart';
 import 'missions/math_mission_widget.dart';
@@ -35,16 +36,16 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
     super.dispose();
   }
 
-  void _openPreview() {
+  void _openPreview(AppLocalizations l10n) {
     showDialog<void>(
       context: context,
       builder: (ctx) {
         return Dialog(
-          backgroundColor: AppTheme.background,
+          backgroundColor: AppTheme.bgOf(ctx),
           insetPadding: const EdgeInsets.all(16),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
-            side: const BorderSide(color: AppTheme.border),
+            side: BorderSide(color: AppTheme.borderOf(ctx)),
           ),
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -56,7 +57,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        'Preview: ${_config.title}',
+                        '${l10n.t('preview')}: ${_config.localizedTitle(l10n)}',
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -72,7 +73,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
                   _buildPreviewWidget(() {
                     Navigator.of(ctx).pop();
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Mission preview passed!')),
+                      SnackBar(content: Text(l10n.t('preview_passed'))),
                     );
                   }),
                 ],
@@ -99,6 +100,8 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
@@ -116,15 +119,15 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: AppTheme.border,
+                  color: AppTheme.borderOf(context),
                   borderRadius: BorderRadius.circular(4),
                 ),
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Configure Dismissal Task',
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            Text(
+              l10n.t('configure_task'),
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 14),
             Wrap(
@@ -135,11 +138,13 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
                 final temp = MissionConfig.defaultFor(type, id: _config.id);
                 return ChoiceChip(
                   avatar: Icon(temp.icon, size: 17),
-                  label: Text(temp.title),
+                  label: Text(temp.localizedTitle(l10n)),
                   selected: selected,
                   selectedColor: AppTheme.accentSoft,
                   side: BorderSide(
-                    color: selected ? AppTheme.accent : AppTheme.border,
+                    color: selected
+                        ? AppTheme.accent
+                        : AppTheme.borderOf(context),
                   ),
                   onSelected: (_) {
                     setState(() {
@@ -150,18 +155,18 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
               }).toList(),
             ),
             const SizedBox(height: 20),
-            _buildTypeOptions(),
+            _buildTypeOptions(l10n),
             const SizedBox(height: 20),
             Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: _openPreview,
+                    onPressed: () => _openPreview(l10n),
                     icon: const Icon(Icons.play_circle_outline_rounded),
-                    label: const Text('Try Task'),
+                    label: Text(l10n.t('try_task')),
                     style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(vertical: 14),
-                      side: const BorderSide(color: AppTheme.border),
+                      side: BorderSide(color: AppTheme.borderOf(context)),
                     ),
                   ),
                 ),
@@ -177,9 +182,9 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                     ),
-                    child: const Text(
-                      'Save Task',
-                      style: TextStyle(fontWeight: FontWeight.w700),
+                    child: Text(
+                      l10n.t('save_task'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
                   ),
                 ),
@@ -191,21 +196,24 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
     );
   }
 
-  Widget _buildTypeOptions() {
+  Widget _buildTypeOptions(AppLocalizations l10n) {
     switch (_config.type) {
       case MissionType.math:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Difficulty',
-                style: TextStyle(fontWeight: FontWeight.w600)),
+            Text(l10n.t('difficulty'),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             SegmentedButton<MathDifficulty>(
-              segments: const [
-                ButtonSegment(value: MathDifficulty.easy, label: Text('Easy')),
+              segments: [
                 ButtonSegment(
-                    value: MathDifficulty.medium, label: Text('Medium')),
-                ButtonSegment(value: MathDifficulty.hard, label: Text('Hard')),
+                    value: MathDifficulty.easy, label: Text(l10n.t('easy'))),
+                ButtonSegment(
+                    value: MathDifficulty.medium,
+                    label: Text(l10n.t('medium'))),
+                ButtonSegment(
+                    value: MathDifficulty.hard, label: Text(l10n.t('hard'))),
               ],
               selected: {_config.mathDifficulty},
               onSelectionChanged: (set) {
@@ -216,7 +224,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Number of problems: ${_config.mathCount}',
+              '${l10n.t('num_problems')}: ${_config.mathCount}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             Slider(
@@ -237,7 +245,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Target shakes: ${_config.shakeTarget}',
+              '${l10n.t('target_shakes')}: ${_config.shakeTarget}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             Slider(
@@ -252,17 +260,19 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
               },
             ),
             const SizedBox(height: 8),
-            const Text('Shake sensitivity',
-                style: TextStyle(fontWeight: FontWeight.w600)),
+            Text(l10n.t('shake_sensitivity'),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             SegmentedButton<ShakeSensitivity>(
-              segments: const [
+              segments: [
                 ButtonSegment(
-                    value: ShakeSensitivity.light, label: Text('Light')),
+                    value: ShakeSensitivity.light,
+                    label: Text(l10n.t('light'))),
                 ButtonSegment(
-                    value: ShakeSensitivity.normal, label: Text('Normal')),
+                    value: ShakeSensitivity.normal,
+                    label: Text(l10n.t('normal'))),
                 ButtonSegment(
-                    value: ShakeSensitivity.hard, label: Text('Hard')),
+                    value: ShakeSensitivity.hard, label: Text(l10n.t('hard'))),
               ],
               selected: {_config.shakeSensitivity},
               onSelectionChanged: (set) {
@@ -279,7 +289,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Phrases to type: ${_config.typingCount}',
+              '${l10n.t('phrases_to_type')}: ${_config.typingCount}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             Slider(
@@ -296,9 +306,9 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
             const SizedBox(height: 8),
             TextField(
               controller: _phraseController,
-              decoration: const InputDecoration(
-                labelText: 'Custom phrase (optional)',
-                hintText: 'Leave empty for random wake-up phrases',
+              decoration: InputDecoration(
+                labelText: l10n.t('custom_phrase_label'),
+                hintText: l10n.t('custom_phrase_hint'),
               ),
               onChanged: (val) {
                 _config = _config.copyWith(customPhrase: val);
@@ -307,7 +317,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
             const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Case sensitive'),
+              title: Text(l10n.t('case_sensitive')),
               value: _config.caseSensitive,
               onChanged: (v) {
                 setState(() => _config = _config.copyWith(caseSensitive: v));
@@ -320,13 +330,13 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Grid size',
-                style: TextStyle(fontWeight: FontWeight.w600)),
+            Text(l10n.t('grid_size'),
+                style: const TextStyle(fontWeight: FontWeight.w600)),
             const SizedBox(height: 8),
             SegmentedButton<int>(
               segments: const [
-                ButtonSegment(value: 3, label: Text('3 × 3 (4 tiles)')),
-                ButtonSegment(value: 4, label: Text('4 × 4 (6 tiles)')),
+                ButtonSegment(value: 3, label: Text('3 × 3')),
+                ButtonSegment(value: 4, label: Text('4 × 4')),
               ],
               selected: {_config.memoryGridSize},
               onSelectionChanged: (set) {
@@ -337,7 +347,7 @@ class _MissionConfigSheetState extends State<MissionConfigSheet> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Rounds: ${_config.memoryRounds}',
+              '${l10n.t('rounds')}: ${_config.memoryRounds}',
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
             Slider(

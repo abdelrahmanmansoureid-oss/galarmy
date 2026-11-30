@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/location_alarm.dart';
 import '../models/mission_config.dart';
 import '../state/alarm_controller.dart';
@@ -82,6 +83,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final alarm = widget.alarm;
     final hasMissions = alarm.missions.isNotEmpty;
     final currentMission =
@@ -90,7 +92,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: AppTheme.background,
+        backgroundColor: AppTheme.bgOf(context),
         body: SafeArea(
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
@@ -107,7 +109,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                         gradient: LinearGradient(
                           colors: [
                             AppTheme.accent.withValues(alpha: glow),
-                            AppTheme.surface,
+                            AppTheme.surfaceOf(context),
                           ],
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
@@ -119,18 +121,18 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                       ),
                       child: Column(
                         children: [
-                          const Row(
+                          Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Icon(Icons.notifications_active_rounded,
+                              const Icon(Icons.notifications_active_rounded,
                                   color: AppTheme.accent, size: 22),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 8),
                               Text(
-                                'ARRIVED AT DESTINATION',
-                                style: TextStyle(
+                                l10n.t('arrived_header'),
+                                style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.4,
+                                  letterSpacing: 1.2,
                                   color: AppTheme.accent,
                                 ),
                               ),
@@ -140,10 +142,10 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                           Text(
                             alarm.label,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w800,
-                              color: AppTheme.textPrimary,
+                              color: AppTheme.textPrimaryOf(context),
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -152,9 +154,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
-                              color: AppTheme.textSecondary,
+                              color: AppTheme.textSecondaryOf(context),
                             ),
                           ),
                         ],
@@ -168,9 +170,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 8),
                     decoration: BoxDecoration(
-                      color: AppTheme.surfaceElevated,
+                      color: AppTheme.elevatedOf(context),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppTheme.border),
+                      border: Border.all(color: AppTheme.borderOf(context)),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -179,7 +181,7 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                             size: 18, color: AppTheme.accent),
                         const SizedBox(width: 8),
                         Text(
-                          'Task ${_missionIndex + 1} of ${alarm.missions.length}: ${currentMission.title}',
+                          '${l10n.t('task_progress')} ${_missionIndex + 1} ${l10n.t('of')} ${alarm.missions.length}: ${currentMission.localizedTitle(l10n)}',
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
@@ -204,12 +206,12 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                     color: AppTheme.accent,
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'You entered your alarm zone!',
+                  Text(
+                    l10n.t('entered_zone'),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.textSecondary,
+                      color: AppTheme.textSecondaryOf(context),
                     ),
                   ),
                   const SizedBox(height: 28),
@@ -228,9 +230,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                         context.read<AlarmController>().dismissActiveAlarm();
                       },
                       icon: const Icon(Icons.alarm_off_rounded),
-                      label: const Text(
-                        'Stop Alarm',
-                        style: TextStyle(
+                      label: Text(
+                        l10n.t('stop_alarm'),
+                        style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
                         ),
@@ -246,8 +248,8 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                     height: 48,
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: AppTheme.textPrimary,
-                        side: const BorderSide(color: AppTheme.border),
+                        foregroundColor: AppTheme.textPrimaryOf(context),
+                        side: BorderSide(color: AppTheme.borderOf(context)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -256,7 +258,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                         context.read<AlarmController>().snoozeActiveAlarm();
                       },
                       icon: const Icon(Icons.snooze_rounded),
-                      label: Text('Snooze for ${alarm.snoozeMinutes} min'),
+                      label: Text(
+                        '${l10n.t('snooze_for')} ${alarm.snoozeMinutes} ${l10n.t('minutes')}',
+                      ),
                     ),
                   ),
                 ],

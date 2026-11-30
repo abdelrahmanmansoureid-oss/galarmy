@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
+
 enum MissionType {
   math,
   shake,
@@ -86,6 +88,32 @@ class MissionConfig {
         return '$typingCount ${typingCount == 1 ? 'phrase' : 'phrases'}';
       case MissionType.memory:
         return '$memoryGridSize×$memoryGridSize grid · $memoryRounds ${memoryRounds == 1 ? 'round' : 'rounds'}';
+    }
+  }
+
+  String localizedTitle(AppLocalizations l10n) {
+    switch (type) {
+      case MissionType.math:
+        return l10n.t('math_title');
+      case MissionType.shake:
+        return l10n.t('shake_title');
+      case MissionType.typing:
+        return l10n.t('typing_title');
+      case MissionType.memory:
+        return l10n.t('memory_title');
+    }
+  }
+
+  String localizedSummary(AppLocalizations l10n) {
+    switch (type) {
+      case MissionType.math:
+        return '$mathCount × ${l10n.t(mathDifficulty.name)}';
+      case MissionType.shake:
+        return '$shakeTarget × (${l10n.t(shakeSensitivity.name)})';
+      case MissionType.typing:
+        return '$typingCount × ${l10n.t('phrase')}';
+      case MissionType.memory:
+        return '$memoryGridSize×$memoryGridSize · $memoryRounds ${l10n.t('rounds')}';
     }
   }
 

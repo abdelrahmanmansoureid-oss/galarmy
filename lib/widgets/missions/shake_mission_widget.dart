@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/mission_config.dart';
 import '../../theme/app_theme.dart';
 
@@ -98,6 +99,7 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final target = widget.config.shakeTarget;
     final progress = (_shakes / target).clamp(0.0, 1.0);
     final forceRatio = (_currentForce / (_threshold * 1.5)).clamp(0.0, 1.0);
@@ -106,9 +108,9 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Shake your phone vigorously (${widget.config.shakeSensitivity.name})',
-          style: const TextStyle(
-            color: AppTheme.textSecondary,
+          '${l10n.t('shake_instruction')} (${l10n.t(widget.config.shakeSensitivity.name)})',
+          style: TextStyle(
+            color: AppTheme.textSecondaryOf(context),
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -126,7 +128,7 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
                 child: CircularProgressIndicator(
                   value: progress,
                   strokeWidth: 14,
-                  backgroundColor: AppTheme.surfaceElevated,
+                  backgroundColor: AppTheme.elevatedOf(context),
                   valueColor:
                       const AlwaysStoppedAnimation<Color>(AppTheme.accent),
                 ),
@@ -142,17 +144,17 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
                   const SizedBox(height: 6),
                   Text(
                     '$_shakes / $target',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 28,
                       fontWeight: FontWeight.w800,
-                      color: AppTheme.textPrimary,
+                      color: AppTheme.textPrimaryOf(context),
                     ),
                   ),
-                  const Text(
-                    'shakes left',
+                  Text(
+                    l10n.t('shakes_left'),
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppTheme.textSecondary,
+                      color: AppTheme.textSecondaryOf(context),
                     ),
                   ),
                 ],
@@ -166,7 +168,7 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
           child: LinearProgressIndicator(
             value: forceRatio,
             minHeight: 10,
-            backgroundColor: AppTheme.surfaceElevated,
+            backgroundColor: AppTheme.elevatedOf(context),
             valueColor: AlwaysStoppedAnimation<Color>(
               _currentForce >= _threshold
                   ? AppTheme.radarGreen
@@ -175,9 +177,10 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
           ),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Shake intensity meter',
-          style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+        Text(
+          l10n.t('shake_meter'),
+          style: TextStyle(
+              fontSize: 12, color: AppTheme.textSecondaryOf(context)),
         ),
         if (_sensorUnavailable || kDebugMode) ...[
           const SizedBox(height: 16),
@@ -186,8 +189,8 @@ class _ShakeMissionWidgetState extends State<ShakeMissionWidget> {
             icon: const Icon(Icons.touch_app_rounded),
             label: Text(
               _sensorUnavailable
-                  ? 'No accelerometer detected — tap to shake'
-                  : 'Debug: Simulate Shake',
+                  ? l10n.t('no_accel')
+                  : l10n.t('sim_shake'),
             ),
           ),
         ],

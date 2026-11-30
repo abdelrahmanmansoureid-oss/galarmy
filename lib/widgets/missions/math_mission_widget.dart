@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/mission_config.dart';
 import '../../theme/app_theme.dart';
 
@@ -141,13 +142,15 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Problem ${_solved + 1} of ${widget.config.mathCount}',
-          style: const TextStyle(
-            color: AppTheme.textSecondary,
+          '${l10n.t('problem')} ${_solved + 1} ${l10n.t('of')} ${widget.config.mathCount}',
+          style: TextStyle(
+            color: AppTheme.textSecondaryOf(context),
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -157,24 +160,27 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
           decoration: BoxDecoration(
-            color: AppTheme.surface,
+            color: AppTheme.surfaceOf(context),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(
-              color: _wrongFlash ? Colors.redAccent : AppTheme.border,
+              color: _wrongFlash ? Colors.redAccent : AppTheme.borderOf(context),
               width: _wrongFlash ? 2 : 1,
             ),
           ),
           child: Column(
             children: [
-              Text(
-                _problem.expression,
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w800,
-                  color: AppTheme.textPrimary,
-                  letterSpacing: 1.2,
+              Directionality(
+                textDirection: TextDirection.ltr,
+                child: Text(
+                  _problem.expression,
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.textPrimaryOf(context),
+                    letterSpacing: 1.2,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
-                textAlign: TextAlign.center,
               ),
               const SizedBox(height: 12),
               Container(
@@ -182,7 +188,7 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
                 padding:
                     const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
                 decoration: BoxDecoration(
-                  color: AppTheme.surfaceElevated,
+                  color: AppTheme.elevatedOf(context),
                   borderRadius: BorderRadius.circular(14),
                 ),
                 child: Text(
@@ -192,16 +198,16 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
                     color: _input.isEmpty
-                        ? AppTheme.textSecondary
+                        ? AppTheme.textSecondaryOf(context)
                         : AppTheme.accent,
                   ),
                 ),
               ),
               if (_wrongFlash) ...[
                 const SizedBox(height: 8),
-                const Text(
-                  'Wrong answer — try again!',
-                  style: TextStyle(
+                Text(
+                  l10n.t('wrong_answer'),
+                  style: const TextStyle(
                     color: Colors.redAccent,
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -212,12 +218,12 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
           ),
         ),
         const SizedBox(height: 16),
-        _buildKeypad(),
+        _buildKeypad(l10n),
       ],
     );
   }
 
-  Widget _buildKeypad() {
+  Widget _buildKeypad(AppLocalizations l10n) {
     final rows = [
       ['1', '2', '3'],
       ['4', '5', '6'],
@@ -225,71 +231,75 @@ class _MathMissionWidgetState extends State<MathMissionWidget> {
       ['C', '0', '⌫'],
     ];
 
-    return Column(
-      children: [
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                for (final key in row)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: SizedBox(
-                        height: 56,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.surfaceElevated,
-                            foregroundColor: AppTheme.textPrimary,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Column(
+        children: [
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  for (final key in row)
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: SizedBox(
+                          height: 56,
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.elevatedOf(context),
+                              foregroundColor: AppTheme.textPrimaryOf(context),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              elevation: 0,
                             ),
-                            elevation: 0,
-                          ),
-                          onPressed: () {
-                            if (key == 'C') {
-                              _clear();
-                            } else if (key == '⌫') {
-                              _backspace();
-                            } else {
-                              _appendDigit(key);
-                            }
-                          },
-                          child: Text(
-                            key,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
+                            onPressed: () {
+                              if (key == 'C') {
+                                _clear();
+                              } else if (key == '⌫') {
+                                _backspace();
+                              } else {
+                                _appendDigit(key);
+                              }
+                            },
+                            child: Text(
+                              key,
+                              style: const TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ),
-        const SizedBox(height: 4),
-        SizedBox(
-          width: double.infinity,
-          height: 56,
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.accent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                ],
               ),
             ),
-            onPressed: _input.isEmpty ? null : _submit,
-            child: const Text(
-              'Check Answer',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          const SizedBox(height: 4),
+          SizedBox(
+            width: double.infinity,
+            height: 56,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              onPressed: _input.isEmpty ? null : _submit,
+              child: Text(
+                l10n.t('check_answer'),
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

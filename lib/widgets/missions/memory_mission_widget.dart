@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../../models/mission_config.dart';
 import '../../theme/app_theme.dart';
 
@@ -98,13 +99,15 @@ class _MemoryMissionWidgetState extends State<MemoryMissionWidget> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          'Round ${_round + 1} of ${widget.config.memoryRounds}',
-          style: const TextStyle(
-            color: AppTheme.textSecondary,
+          '${l10n.t('round')} ${_round + 1} ${l10n.t('of')} ${widget.config.memoryRounds}',
+          style: TextStyle(
+            color: AppTheme.textSecondaryOf(context),
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -112,10 +115,12 @@ class _MemoryMissionWidgetState extends State<MemoryMissionWidget> {
         const SizedBox(height: 6),
         Text(
           _isShowingPattern
-              ? 'Memorize the highlighted tiles...'
-              : 'Tap all $_patternLength remembered tiles (${_selected.length}/$_patternLength)',
+              ? l10n.t('memorize_tiles')
+              : '${l10n.t('tap_tiles')} (${_selected.length}/$_patternLength)',
           style: TextStyle(
-            color: _isShowingPattern ? AppTheme.radarAmber : AppTheme.textPrimary,
+            color: _isShowingPattern
+                ? AppTheme.radarAmber
+                : AppTheme.textPrimaryOf(context),
             fontSize: 16,
             fontWeight: FontWeight.w700,
           ),
@@ -137,7 +142,7 @@ class _MemoryMissionWidgetState extends State<MemoryMissionWidget> {
               final isSelected = _selected.contains(index);
               final isWrong = _wrongTile == index;
 
-              Color color = AppTheme.surfaceElevated;
+              Color color = AppTheme.elevatedOf(context);
               if (_isShowingPattern && isTarget) {
                 color = AppTheme.accent;
               } else if (isSelected) {
@@ -156,7 +161,7 @@ class _MemoryMissionWidgetState extends State<MemoryMissionWidget> {
                     border: Border.all(
                       color: (_isShowingPattern && isTarget) || isSelected
                           ? Colors.white24
-                          : AppTheme.border,
+                          : AppTheme.borderOf(context),
                     ),
                   ),
                 ),

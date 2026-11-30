@@ -2,14 +2,40 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/location_alarm.dart';
 import '../state/alarm_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/alarm_card.dart';
 import 'alarm_editor_screen.dart';
+import 'settings_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      context.read<AlarmController>().refreshPermissionStatus();
+    }
+  }
 
   Future<void> _openEditor(
     BuildContext context, {
@@ -25,24 +51,42 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<AlarmController>();
+    final l10n = AppLocalizations.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.radar_rounded, color: AppTheme.accent),
-            SizedBox(width: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: Image.asset(
+                'assets/images/galarmy_logo.jpg',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
             Text(
-              'Galarmy',
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 22),
+              l10n.t('app_name'),
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 22),
             ),
           ],
         ),
         actions: [
           IconButton(
-            tooltip: 'Refresh GPS & permissions',
+            tooltip: l10n.t('refresh_gps'),
             onPressed: controller.refreshPermissionStatus,
             icon: const Icon(Icons.refresh_rounded),
+          ),
+          IconButton(
+            tooltip: l10n.t('settings'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsScreen()),
+              );
+            },
+            icon: const Icon(Icons.settings_rounded),
           ),
         ],
       ),
@@ -61,11 +105,11 @@ class HomeScreen extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
-                      'Location Alarms (${controller.alarms.length})',
-                      style: const TextStyle(
+                      '${l10n.t('location_alarms')} (${controller.alarms.length})',
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
-                        color: AppTheme.textSecondary,
+                        color: AppTheme.textSecondaryOf(context),
                       ),
                     ),
                   ),
@@ -84,9 +128,9 @@ class HomeScreen extends StatelessWidget {
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openEditor(context),
         icon: const Icon(Icons.add_location_alt_rounded),
-        label: const Text(
-          'New Alarm',
-          style: TextStyle(fontWeight: FontWeight.w700),
+        label: Text(
+          l10n.t('new_alarm'),
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );
@@ -100,50 +144,47 @@ class _RadarStatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final hasLoc = controller.hasAnyLocationPermission;
-    final hasAlways = controller.hasBackgroundPermission;
+    final gpsOn = controller.locationServiceEnabled;
     final monitoring = controller.isMonitoring;
+
+    // Warning disappears completely as soon as GPS is on and location permission is allowed.
+    final needsAction = !gpsOn || !hasLoc;
 
     Color accentColor;
     IconData icon;
     String title;
     String subtitle;
 
-    if (!controller.locationServiceEnabled) {
+    if (!gpsOn) {
       accentColor = Colors.redAccent;
       icon = Icons.location_off_rounded;
-      title = 'Device GPS is turned off';
-      subtitle = 'Enable Location Services so Galarmy can detect arrivals.';
+      title = l10n.t('gps_off_title');
+      subtitle = l10n.t('gps_off_sub');
     } else if (!hasLoc) {
       accentColor = AppTheme.radarAmber;
       icon = Icons.security_rounded;
-      title = 'Location & Alarm permissions needed';
-      subtitle =
-          'Grant "Always Allow" location and notifications for reliable alarms.';
-    } else if (!hasAlways) {
-      accentColor = AppTheme.radarAmber;
-      icon = Icons.gps_not_fixed_rounded;
-      title = monitoring ? 'Radar active (foreground only)' : 'Background location recommended';
-      subtitle =
-          'Switch location permission to "Always" so alarms trigger when screen is locked.';
-    } else if (monitoring) {
+      title = l10n.t('perm_needed_title');
+      subtitle = l10n.t('perm_needed_sub');
+    } else if (monitoring || controller.hasAnyEnabledAlarm) {
       accentColor = AppTheme.radarGreen;
       icon = Icons.radar_rounded;
-      title = 'Location Radar Active';
+      title = l10n.t('radar_active_title');
       subtitle = controller.currentPosition != null
-          ? 'Tracking GPS (${controller.currentPosition!.latitude.toStringAsFixed(4)}, ${controller.currentPosition!.longitude.toStringAsFixed(4)})'
-          : 'Monitoring enabled zones in background.';
+          ? '${controller.currentPosition!.latitude.toStringAsFixed(4)}, ${controller.currentPosition!.longitude.toStringAsFixed(4)}'
+          : l10n.t('radar_active_sub_ready');
     } else {
-      accentColor = AppTheme.textSecondary;
-      icon = Icons.pause_circle_outline_rounded;
-      title = 'Radar Idle';
-      subtitle = 'Enable a location alarm below to start monitoring.';
+      accentColor = AppTheme.radarGreen;
+      icon = Icons.check_circle_outline_rounded;
+      title = l10n.t('radar_idle_title');
+      subtitle = l10n.t('radar_idle_sub');
     }
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
+        color: AppTheme.surfaceOf(context),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: accentColor.withValues(alpha: 0.45)),
       ),
@@ -173,9 +214,9 @@ class _RadarStatusBanner extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
-                        color: AppTheme.textSecondary,
+                        color: AppTheme.textSecondaryOf(context),
                       ),
                     ),
                   ],
@@ -183,41 +224,36 @@ class _RadarStatusBanner extends StatelessWidget {
               ),
             ],
           ),
-          if (!hasAlways || !controller.locationServiceEnabled) ...[
+          if (needsAction) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: accentColor,
-                      foregroundColor: Colors.black,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    onPressed: () async {
-                      if (!controller.locationServiceEnabled) {
-                        await Geolocator.openLocationSettings();
-                      } else if (controller.permission ==
-                          LocationPermission.deniedForever) {
-                        await Geolocator.openAppSettings();
-                      } else {
-                        await controller
-                            .requestLocationAndNotificationPermissions();
-                      }
-                    },
-                    child: Text(
-                      !controller.locationServiceEnabled
-                          ? 'Open GPS Settings'
-                          : !hasLoc
-                              ? 'Enable Permissions'
-                              : 'Upgrade to Always Allow',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: accentColor,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-              ],
+                onPressed: () async {
+                  if (!gpsOn) {
+                    await Geolocator.openLocationSettings();
+                  } else if (controller.permission ==
+                      LocationPermission.deniedForever) {
+                    await Geolocator.openAppSettings();
+                  } else {
+                    await controller
+                        .requestLocationAndNotificationPermissions();
+                  }
+                },
+                child: Text(
+                  !gpsOn
+                      ? l10n.t('open_gps_settings')
+                      : l10n.t('enable_permissions'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
             ),
           ],
         ],
@@ -233,37 +269,40 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     return Container(
       padding: const EdgeInsets.all(28),
       decoration: BoxDecoration(
-        color: AppTheme.surface,
+        color: AppTheme.surfaceOf(context),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppTheme.border),
+        border: Border.all(color: AppTheme.borderOf(context)),
       ),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: const BoxDecoration(
-              color: AppTheme.accentSoft,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(
-              Icons.pin_drop_rounded,
-              size: 44,
-              color: AppTheme.accent,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(22),
+            child: Image.asset(
+              'assets/images/galarmy_logo.jpg',
+              width: 84,
+              height: 84,
+              fit: BoxFit.cover,
             ),
           ),
           const SizedBox(height: 18),
-          const Text(
-            'Wake up at the right place',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          Text(
+            l10n.t('empty_title'),
+            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
-          const Text(
-            'Set a target pin and radius on the map. When you arrive, your phone rings and vibrates until you finish your custom dismissal tasks.',
+          Text(
+            l10n.t('empty_sub'),
             textAlign: TextAlign.center,
-            style: TextStyle(color: AppTheme.textSecondary, height: 1.45),
+            style: TextStyle(
+              color: AppTheme.textSecondaryOf(context),
+              height: 1.45,
+            ),
           ),
           const SizedBox(height: 20),
           ElevatedButton.icon(
@@ -277,9 +316,9 @@ class _EmptyState extends StatelessWidget {
             ),
             onPressed: onAdd,
             icon: const Icon(Icons.add_rounded),
-            label: const Text(
-              'Create First Location Alarm',
-              style: TextStyle(fontWeight: FontWeight.w700),
+            label: Text(
+              l10n.t('create_first_alarm'),
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
         ],

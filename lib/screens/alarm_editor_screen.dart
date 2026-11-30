@@ -1,7 +1,12 @@
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/location_alarm.dart';
 import '../models/mission_config.dart';
 import '../services/alarm_audio_service.dart';
@@ -30,6 +35,8 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
   late TriggerMode _triggerMode;
   late List<int> _activeDays;
   late AlarmSound _sound;
+  String? _customSoundPath;
+  String? _customSoundName;
   late double _volume;
   late bool _gradualVolume;
   late bool _vibrate;
@@ -49,11 +56,12 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     _latitude = existing?.latitude ?? pos?.latitude ?? 37.7749;
     _longitude = existing?.longitude ?? pos?.longitude ?? -122.4194;
     _radiusMeters = existing?.radiusMeters ?? 300;
-    _locationName = existing?.locationName ??
-        (pos != null ? 'Near current location' : 'Tap to pick on map');
+    _locationName = existing?.locationName ?? '';
     _triggerMode = existing?.triggerMode ?? TriggerMode.onEnterRecurring;
     _activeDays = [...(existing?.activeDays ?? const <int>[])];
     _sound = existing?.sound ?? AlarmSound.classic;
+    _customSoundPath = existing?.customSoundPath;
+    _customSoundName = existing?.customSoundName;
     _volume = existing?.volume ?? 1.0;
     _gradualVolume = existing?.gradualVolume ?? true;
     _vibrate = existing?.vibrate ?? true;
@@ -69,14 +77,16 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     super.dispose();
   }
 
-  Future<void> _openMapPicker() async {
+  Future<void> _openMapPicker(AppLocalizations l10n) async {
     final result = await Navigator.of(context).push<PickedLocation>(
       MaterialPageRoute(
         builder: (_) => MapPickerScreen(
           initialLatitude: _latitude,
           initialLongitude: _longitude,
           initialRadiusMeters: _radiusMeters,
-          initialLocationName: _locationName,
+          initialLocationName: _locationName.isNotEmpty
+              ? _locationName
+              : l10n.t('tap_pick_map'),
         ),
       ),
     );
@@ -98,7 +108,7 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     final result = await showModalBottomSheet<MissionConfig>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: AppTheme.surface,
+      backgroundColor: AppTheme.surfaceOf(context),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -115,26 +125,73 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     }
   }
 
+  Future<void> _pickCustomRingtone(AppLocalizations l10n) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
+      );
+      if (result == null || result.files.isEmpty) return;
+
+      final picked = result.files.first;
+      final sourcePath = picked.path;
+      if (sourcePath == null) return;
+
+      final docsDir = await getApplicationDocumentsDirectory();
+      final ringtoneDir = Directory('${docsDir.path}/ringtones');
+      if (!ringtoneDir.existsSync()) {
+        ringtoneDir.createSync(recursive: true);
+      }
+      final ext = picked.extension ?? 'mp3';
+      final destPath = '${ringtoneDir.path}/${const Uuid().v4()}.$ext';
+      await File(sourcePath).copy(destPath);
+
+      if (!mounted) return;
+      setState(() {
+        _customSoundPath = destPath;
+        _customSoundName = picked.name;
+        _sound = AlarmSound.custom;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n.t('ringtone_saved')}: ${picked.name}')),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.t('ringtone_error'))),
+        );
+      }
+    }
+  }
+
   Future<void> _togglePreviewSound(AlarmSound sound) async {
     if (_previewingSound == sound) {
       await _previewAudio.stopAlarm();
       setState(() => _previewingSound = null);
     } else {
       setState(() => _previewingSound = sound);
-      await _previewAudio.previewSound(sound, volume: _volume);
+      await _previewAudio.previewSound(
+        sound,
+        customPath: _customSoundPath,
+        volume: _volume,
+      );
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save(AppLocalizations l10n) async {
     await _previewAudio.stopAlarm();
     final label = _labelController.text.trim().isEmpty
-        ? 'Location Alarm'
+        ? l10n.t('new_location_alarm')
         : _labelController.text.trim();
+
+    final resolvedLocationName = _locationName.isNotEmpty
+        ? _locationName
+        : '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}';
 
     final alarm = LocationAlarm(
       id: widget.existing?.id ?? const Uuid().v4(),
       label: label,
-      locationName: _locationName,
+      locationName: resolvedLocationName,
       latitude: _latitude,
       longitude: _longitude,
       radiusMeters: _radiusMeters,
@@ -142,6 +199,8 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       triggerMode: _triggerMode,
       activeDays: _activeDays,
       sound: _sound,
+      customSoundPath: _customSoundPath,
+      customSoundName: _customSoundName,
       volume: _volume,
       gradualVolume: _gradualVolume,
       vibrate: _vibrate,
@@ -170,19 +229,31 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final isEditing = widget.existing != null;
-    const dayLabels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+    final controller = context.read<AlarmController>();
+    final displayLocation = _locationName.isNotEmpty
+        ? _locationName
+        : (controller.currentPosition != null
+            ? l10n.t('near_current_loc')
+            : l10n.t('tap_pick_map'));
+
+    final builtInSounds = AlarmSound.values
+        .where((s) => s != AlarmSound.custom)
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(isEditing ? 'Edit Location Alarm' : 'New Location Alarm'),
+        title: Text(
+          isEditing ? l10n.t('edit_alarm') : l10n.t('new_location_alarm'),
+        ),
         actions: [
           if (isEditing)
             IconButton(
               onPressed: _delete,
               icon: const Icon(Icons.delete_outline_rounded,
                   color: Colors.redAccent),
-              tooltip: 'Delete alarm',
+              tooltip: l10n.t('delete_alarm'),
             ),
         ],
       ),
@@ -191,15 +262,15 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
         children: [
           TextField(
             controller: _labelController,
-            decoration: const InputDecoration(
-              labelText: 'Alarm Name',
-              hintText: 'e.g., Central Station Stop, Gym, Office',
-              prefixIcon: Icon(Icons.label_outline_rounded),
+            decoration: InputDecoration(
+              labelText: l10n.t('alarm_name'),
+              hintText: l10n.t('alarm_name_hint'),
+              prefixIcon: const Icon(Icons.label_outline_rounded),
             ),
           ),
           const SizedBox(height: 16),
           _SectionCard(
-            title: 'Target Location & Radius',
+            title: l10n.t('target_location'),
             child: ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(
@@ -211,36 +282,40 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                 child: const Icon(Icons.map_rounded, color: AppTheme.accent),
               ),
               title: Text(
-                _locationName,
+                displayLocation,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               subtitle: Text(
-                'Trigger within ${_radiusMeters >= 1000 ? '${(_radiusMeters / 1000).toStringAsFixed(1)} km' : '${_radiusMeters.round()} m'} · '
+                '${l10n.t('trigger_within')} ${_radiusMeters >= 1000 ? '${(_radiusMeters / 1000).toStringAsFixed(1)} km' : '${_radiusMeters.round()} m'} · '
                 '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}',
-                style: const TextStyle(
-                    fontSize: 12, color: AppTheme.textSecondary),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: AppTheme.textSecondaryOf(context),
+                ),
               ),
               trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _openMapPicker,
+              onTap: () => _openMapPicker(l10n),
             ),
           ),
           const SizedBox(height: 14),
           _SectionCard(
-            title: 'Dismissal Tasks (Alarmy Missions)',
+            title: l10n.t('dismissal_tasks'),
             trailing: TextButton.icon(
               onPressed: () => _addOrEditMission(),
               icon: const Icon(Icons.add_rounded, size: 18),
-              label: const Text('Add Task'),
+              label: Text(l10n.t('add_task')),
             ),
             child: _missions.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      'No tasks added yet. Tap "Add Task" to require Math, Shake, Typing, or Memory tasks to stop this alarm.',
+                      l10n.t('no_tasks_hint'),
                       style: TextStyle(
-                          color: AppTheme.textSecondary, fontSize: 13),
+                        color: AppTheme.textSecondaryOf(context),
+                        fontSize: 13,
+                      ),
                     ),
                   )
                 : Column(
@@ -249,20 +324,22 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                       return Container(
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: BoxDecoration(
-                          color: AppTheme.surfaceElevated,
+                          color: AppTheme.elevatedOf(context),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppTheme.border),
+                          border: Border.all(color: AppTheme.borderOf(context)),
                         ),
                         child: ListTile(
                           leading: Icon(mission.icon, color: AppTheme.accent),
                           title: Text(
-                            mission.title,
+                            mission.localizedTitle(l10n),
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            mission.summary,
-                            style: const TextStyle(
-                                fontSize: 12, color: AppTheme.textSecondary),
+                            mission.localizedSummary(l10n),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textSecondaryOf(context),
+                            ),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -290,13 +367,16 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
           ),
           const SizedBox(height: 14),
           _SectionCard(
-            title: 'Schedule & Trigger Behavior',
+            title: l10n.t('schedule_behavior'),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Active days (leave all unselected for every day)',
-                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                Text(
+                  l10n.t('active_days_hint'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondaryOf(context),
+                  ),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -318,15 +398,15 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                         radius: 19,
                         backgroundColor: selected
                             ? AppTheme.accent
-                            : AppTheme.surfaceElevated,
+                            : AppTheme.elevatedOf(context),
                         child: Text(
-                          dayLabels[idx],
+                          l10n.weekdayShort(dayNum),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: selected
                                 ? Colors.white
-                                : AppTheme.textSecondary,
+                                : AppTheme.textSecondaryOf(context),
                           ),
                         ),
                       ),
@@ -335,14 +415,14 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                 ),
                 const SizedBox(height: 14),
                 SegmentedButton<TriggerMode>(
-                  segments: const [
+                  segments: [
                     ButtonSegment(
                       value: TriggerMode.onEnterRecurring,
-                      label: Text('Recurring'),
+                      label: Text(l10n.t('recurring')),
                     ),
                     ButtonSegment(
                       value: TriggerMode.triggerOnce,
-                      label: Text('Once only'),
+                      label: Text(l10n.t('once_only')),
                     ),
                   ],
                   selected: {_triggerMode},
@@ -355,34 +435,93 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
           ),
           const SizedBox(height: 14),
           _SectionCard(
-            title: 'Sound, Vibration & Snooze',
+            title: l10n.t('sound_vibration_snooze'),
             child: Column(
               children: [
-                for (final sound in AlarmSound.values)
-                  RadioListTile<AlarmSound>(
-                    contentPadding: EdgeInsets.zero,
-                    value: sound,
-                    groupValue: _sound,
-                    activeColor: AppTheme.accent,
-                    title: Text(sound.displayName),
-                    secondary: IconButton(
-                      icon: Icon(
-                        _previewingSound == sound
-                            ? Icons.stop_circle_rounded
-                            : Icons.play_circle_outline_rounded,
-                        color: AppTheme.accent,
-                      ),
-                      onPressed: () => _togglePreviewSound(sound),
-                    ),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _sound = val);
-                    },
+                RadioGroup<AlarmSound>(
+                  groupValue: _sound,
+                  onChanged: (val) {
+                    if (val != null) setState(() => _sound = val);
+                  },
+                  child: Column(
+                    children: [
+                      for (final sound in builtInSounds)
+                        RadioListTile<AlarmSound>(
+                          contentPadding: EdgeInsets.zero,
+                          value: sound,
+                          activeColor: AppTheme.accent,
+                          title: Text(sound.localizedName(l10n)),
+                          secondary: IconButton(
+                            icon: Icon(
+                              _previewingSound == sound
+                                  ? Icons.stop_circle_rounded
+                                  : Icons.play_circle_outline_rounded,
+                              color: AppTheme.accent,
+                            ),
+                            onPressed: () => _togglePreviewSound(sound),
+                          ),
+                        ),
+                      if (_customSoundPath != null)
+                        RadioListTile<AlarmSound>(
+                          contentPadding: EdgeInsets.zero,
+                          value: AlarmSound.custom,
+                          activeColor: AppTheme.accent,
+                          title: Text(
+                            _customSoundName ?? l10n.t('custom_ringtone'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            l10n.t('custom_ringtone'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppTheme.textSecondaryOf(context),
+                            ),
+                          ),
+                          secondary: IconButton(
+                            icon: Icon(
+                              _previewingSound == AlarmSound.custom
+                                  ? Icons.stop_circle_rounded
+                                  : Icons.play_circle_outline_rounded,
+                              color: AppTheme.accent,
+                            ),
+                            onPressed: () =>
+                                _togglePreviewSound(AlarmSound.custom),
+                          ),
+                        ),
+                    ],
                   ),
-                const Divider(color: AppTheme.border),
+                ),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _pickCustomRingtone(l10n),
+                    icon: const Icon(Icons.upload_file_rounded),
+                    label: Text(l10n.t('upload_ringtone')),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: BorderSide(color: AppTheme.borderOf(context)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.t('pick_audio_hint'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: AppTheme.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Divider(color: AppTheme.borderOf(context)),
                 Row(
                   children: [
-                    const Icon(Icons.volume_up_rounded,
-                        size: 20, color: AppTheme.textSecondary),
+                    Icon(Icons.volume_up_rounded,
+                        size: 20, color: AppTheme.textSecondaryOf(context)),
                     Expanded(
                       child: Slider(
                         value: _volume,
@@ -396,31 +535,36 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Gradual volume fade-in'),
+                  title: Text(l10n.t('gradual_volume')),
                   value: _gradualVolume,
                   onChanged: (v) => setState(() => _gradualVolume = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Strong vibration'),
+                  title: Text(l10n.t('strong_vibration')),
                   value: _vibrate,
                   onChanged: (v) => setState(() => _vibrate = v),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('Allow snooze'),
+                  title: Text(l10n.t('allow_snooze')),
                   subtitle: _allowSnooze
-                      ? Text('Snooze for $_snoozeMinutes minutes')
-                      : const Text('Strict mode — must finish tasks'),
+                      ? Text(
+                          '${l10n.t('snooze_for')} $_snoozeMinutes ${l10n.t('minutes')}',
+                        )
+                      : Text(l10n.t('strict_mode')),
                   value: _allowSnooze,
                   onChanged: (v) => setState(() => _allowSnooze = v),
                 ),
                 if (_allowSnooze)
                   SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(value: 3, label: Text('3 min')),
-                      ButtonSegment(value: 5, label: Text('5 min')),
-                      ButtonSegment(value: 10, label: Text('10 min')),
+                    segments: [
+                      ButtonSegment(
+                          value: 3, label: Text('3 ${l10n.t('minutes')}')),
+                      ButtonSegment(
+                          value: 5, label: Text('5 ${l10n.t('minutes')}')),
+                      ButtonSegment(
+                          value: 10, label: Text('10 ${l10n.t('minutes')}')),
                     ],
                     selected: {_snoozeMinutes},
                     onSelectionChanged: (s) {
@@ -445,9 +589,9 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                   borderRadius: BorderRadius.circular(16),
                 ),
               ),
-              onPressed: _save,
+              onPressed: () => _save(l10n),
               child: Text(
-                isEditing ? 'Save Changes' : 'Create Location Alarm',
+                isEditing ? l10n.t('save_changes') : l10n.t('create_alarm'),
                 style:
                     const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
@@ -481,12 +625,14 @@ class _SectionCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: AppTheme.textPrimary,
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppTheme.textPrimaryOf(context),
+                    ),
                   ),
                 ),
                 if (trailing != null) trailing!,

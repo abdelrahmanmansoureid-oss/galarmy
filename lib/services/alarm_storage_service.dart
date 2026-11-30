@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/app_settings.dart';
 import '../models/location_alarm.dart';
 
 class AlarmStorageService {
   static const String _alarmsKey = 'galarmy_location_alarms_v1';
   static const String _ringingAlarmIdKey = 'galarmy_ringing_alarm_id_v1';
+  static const String _settingsKey = 'galarmy_app_settings_v1';
 
   Future<List<LocationAlarm>> loadAlarms({bool reload = false}) async {
     final prefs = await SharedPreferences.getInstance();
@@ -30,6 +32,22 @@ class AlarmStorageService {
     final prefs = await SharedPreferences.getInstance();
     final encoded = jsonEncode(alarms.map((a) => a.toJson()).toList());
     await prefs.setString(_alarmsKey, encoded);
+  }
+
+  Future<AppSettings> loadSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_settingsKey);
+    if (raw == null || raw.isEmpty) return const AppSettings();
+    try {
+      return AppSettings.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return const AppSettings();
+    }
+  }
+
+  Future<void> saveSettings(AppSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_settingsKey, jsonEncode(settings.toJson()));
   }
 
   Future<String?> getRingingAlarmId({bool reload = false}) async {

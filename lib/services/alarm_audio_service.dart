@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:vibration/vibration.dart';
@@ -35,6 +36,16 @@ class AlarmAudioService {
     );
   }
 
+  Source _resolveSource(AlarmSound sound, String? customPath) {
+    if (sound == AlarmSound.custom &&
+        customPath != null &&
+        customPath.isNotEmpty &&
+        File(customPath).existsSync()) {
+      return DeviceFileSource(customPath);
+    }
+    return AssetSource(sound.assetPath);
+  }
+
   Future<void> startAlarm(LocationAlarm alarm) async {
     await stopAlarm();
     _isRinging = true;
@@ -45,7 +56,7 @@ class AlarmAudioService {
     final targetVolume = alarm.volume.clamp(0.1, 1.0);
     final startVolume = alarm.gradualVolume ? 0.15 : targetVolume;
     await _audioPlayer.setVolume(startVolume);
-    await _audioPlayer.play(AssetSource(alarm.sound.assetPath));
+    await _audioPlayer.play(_resolveSource(alarm.sound, alarm.customSoundPath));
 
     if (alarm.gradualVolume && targetVolume > startVolume) {
       const steps = 15;
@@ -89,12 +100,16 @@ class AlarmAudioService {
     });
   }
 
-  Future<void> previewSound(AlarmSound sound, {double volume = 0.8}) async {
+  Future<void> previewSound(
+    AlarmSound sound, {
+    String? customPath,
+    double volume = 0.8,
+  }) async {
     await stopAlarm();
     await _configureAlarmAudioContext();
     await _audioPlayer.setReleaseMode(ReleaseMode.stop);
     await _audioPlayer.setVolume(volume.clamp(0.1, 1.0));
-    await _audioPlayer.play(AssetSource(sound.assetPath));
+    await _audioPlayer.play(_resolveSource(sound, customPath));
   }
 
   Future<void> stopAlarm() async {

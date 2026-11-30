@@ -12,6 +12,11 @@ Galarmy is a Flutter cross-platform alarm application that triggers ringing and 
   3. **Typing / Quote Challenge**: Random wake-up quotes or custom user phrases, optional case-sensitivity, copy/paste disabled.
   4. **Memory Pattern Game**: `3×3` or `4×4` tile pattern recall (`1–5` rounds).
 
+- **Custom Ringtones**: Upload any local audio file (`.mp3`, `.wav`, `.m4a`, `.aac`, `.ogg`, `.flac`) from your phone.
+- **Themes & Languages**: Automatically matches your device's Light/Dark mode (overridable in Settings) and supports **English** and **العربية (Arabic RTL)**.
+- **Google Account Backup**: Sign in with Google in Settings to back up and restore your alarms & settings in your private Google Drive `appDataFolder`.
+  - *Note for Google Sign-In*: Register your Android package (`com.galarmy.galarmy`) + signing SHA-1 and iOS Bundle ID (`com.galarmy.galarmy`) in Google Cloud Console (enable **Google Drive API**) and add your iOS `GIDClientID` + reversed URL scheme to `ios/Runner/Info.plist` for production Google Sign-In.
+
 ## Setup Instructions
 
 1. **Install Flutter SDK** (3.22+ / Dart 3.4+):

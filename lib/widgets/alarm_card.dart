@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
 import '../models/location_alarm.dart';
 import '../theme/app_theme.dart';
 
@@ -19,18 +20,19 @@ class AlarmCard extends StatelessWidget {
     required this.onTest,
   });
 
-  String _formatDistance(double meters) {
+  String _formatDistance(double meters, AppLocalizations l10n) {
     if (meters <= alarm.radiusMeters) {
-      return 'Inside zone (${meters.round()} m)';
+      return '${l10n.t('inside_zone')} (${meters.round()} m)';
     }
     if (meters >= 1000) {
-      return '${(meters / 1000).toStringAsFixed(1)} km away';
+      return '${(meters / 1000).toStringAsFixed(1)} km ${l10n.t('away')}';
     }
-    return '${meters.round()} m away';
+    return '${meters.round()} m ${l10n.t('away')}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final isInside =
         distanceMeters != null && distanceMeters! <= alarm.radiusMeters;
 
@@ -53,14 +55,14 @@ class AlarmCard extends StatelessWidget {
                           ? (isInside
                               ? AppTheme.radarGreen.withValues(alpha: 0.16)
                               : AppTheme.accentSoft)
-                          : AppTheme.surfaceElevated,
+                          : AppTheme.elevatedOf(context),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
                       Icons.location_on_rounded,
                       color: alarm.isEnabled
                           ? (isInside ? AppTheme.radarGreen : AppTheme.accent)
-                          : AppTheme.textSecondary,
+                          : AppTheme.textSecondaryOf(context),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -74,8 +76,8 @@ class AlarmCard extends StatelessWidget {
                             fontSize: 18,
                             fontWeight: FontWeight.w700,
                             color: alarm.isEnabled
-                                ? AppTheme.textPrimary
-                                : AppTheme.textSecondary,
+                                ? AppTheme.textPrimaryOf(context)
+                                : AppTheme.textSecondaryOf(context),
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -85,9 +87,9 @@ class AlarmCard extends StatelessWidget {
                               : '${alarm.latitude.toStringAsFixed(4)}, ${alarm.longitude.toStringAsFixed(4)}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 13,
-                            color: AppTheme.textSecondary,
+                            color: AppTheme.textSecondaryOf(context),
                           ),
                         ),
                       ],
@@ -106,16 +108,16 @@ class AlarmCard extends StatelessWidget {
                 children: [
                   _Badge(
                     icon: Icons.radar_rounded,
-                    text: 'Radius ${alarm.formattedRadius}',
+                    text: '${l10n.t('radius')} ${alarm.formattedRadius}',
                   ),
                   _Badge(
                     icon: Icons.calendar_today_rounded,
-                    text: alarm.daysSummary,
+                    text: alarm.localizedDaysSummary(l10n),
                   ),
                   if (distanceMeters != null)
                     _Badge(
                       icon: Icons.near_me_rounded,
-                      text: _formatDistance(distanceMeters!),
+                      text: _formatDistance(distanceMeters!, l10n),
                       highlight: isInside && alarm.isEnabled,
                     ),
                 ],
@@ -125,11 +127,11 @@ class AlarmCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: alarm.missions.isEmpty
-                        ? const Text(
-                            'Dismiss: Standard tap',
+                        ? Text(
+                            l10n.t('dismiss_tap'),
                             style: TextStyle(
                               fontSize: 12,
-                              color: AppTheme.textSecondary,
+                              color: AppTheme.textSecondaryOf(context),
                             ),
                           )
                         : Wrap(
@@ -140,13 +142,14 @@ class AlarmCard extends StatelessWidget {
                                   (m) => Chip(
                                     avatar: Icon(m.icon, size: 15),
                                     label: Text(
-                                      m.summary,
+                                      m.localizedSummary(l10n),
                                       style: const TextStyle(fontSize: 11),
                                     ),
                                     visualDensity: VisualDensity.compact,
-                                    backgroundColor: AppTheme.surfaceElevated,
-                                    side: const BorderSide(
-                                        color: AppTheme.border),
+                                    backgroundColor:
+                                        AppTheme.elevatedOf(context),
+                                    side: BorderSide(
+                                        color: AppTheme.borderOf(context)),
                                     padding: EdgeInsets.zero,
                                   ),
                                 )
@@ -156,7 +159,7 @@ class AlarmCard extends StatelessWidget {
                   TextButton.icon(
                     onPressed: onTest,
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: const Text('Test'),
+                    label: Text(l10n.t('test')),
                     style: TextButton.styleFrom(
                       foregroundColor: AppTheme.accent,
                       padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -190,10 +193,10 @@ class _Badge extends StatelessWidget {
       decoration: BoxDecoration(
         color: highlight
             ? AppTheme.radarGreen.withValues(alpha: 0.16)
-            : AppTheme.surfaceElevated,
+            : AppTheme.elevatedOf(context),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: highlight ? AppTheme.radarGreen : AppTheme.border,
+          color: highlight ? AppTheme.radarGreen : AppTheme.borderOf(context),
         ),
       ),
       child: Row(
@@ -202,7 +205,9 @@ class _Badge extends StatelessWidget {
           Icon(
             icon,
             size: 13,
-            color: highlight ? AppTheme.radarGreen : AppTheme.textSecondary,
+            color: highlight
+                ? AppTheme.radarGreen
+                : AppTheme.textSecondaryOf(context),
           ),
           const SizedBox(width: 5),
           Text(
@@ -210,7 +215,9 @@ class _Badge extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: highlight ? AppTheme.radarGreen : AppTheme.textPrimary,
+              color: highlight
+                  ? AppTheme.radarGreen
+                  : AppTheme.textPrimaryOf(context),
             ),
           ),
         ],

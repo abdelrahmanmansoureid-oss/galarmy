@@ -3,6 +3,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 
+import '../l10n/app_localizations.dart';
 import '../services/geocoding_service.dart';
 import '../theme/app_theme.dart';
 
@@ -78,14 +79,18 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     });
   }
 
-  Future<void> _selectCoordinates(LatLng point, {String? knownName}) async {
+  Future<void> _selectCoordinates(
+    LatLng point, {
+    String? knownName,
+    String resolvingLabel = 'Resolving address...',
+  }) async {
     setState(() {
       _selectedPoint = point;
       _searchResults = [];
       if (knownName != null) {
         _locationName = knownName;
       } else {
-        _locationName = 'Resolving address...';
+        _locationName = resolvingLabel;
       }
     });
     _mapController.move(point, _mapController.camera.zoom);
@@ -99,7 +104,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     }
   }
 
-  Future<void> _useCurrentGps() async {
+  Future<void> _useCurrentGps(AppLocalizations l10n) async {
     setState(() => _locating = true);
     try {
       var perm = await Geolocator.checkPermission();
@@ -114,12 +119,15 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             timeLimit: Duration(seconds: 8),
           ),
         );
-        await _selectCoordinates(LatLng(pos.latitude, pos.longitude));
+        await _selectCoordinates(
+          LatLng(pos.latitude, pos.longitude),
+          resolvingLabel: l10n.t('resolving_address'),
+        );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not fetch current GPS location.')),
+          SnackBar(content: Text(l10n.t('gps_fetch_error'))),
         );
       }
     } finally {
@@ -129,13 +137,15 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Choose Alarm Zone'),
+        title: Text(l10n.t('choose_zone')),
         actions: [
           IconButton(
-            onPressed: _locating ? null : _useCurrentGps,
-            tooltip: 'Use my GPS',
+            onPressed: _locating ? null : () => _useCurrentGps(l10n),
+            tooltip: l10n.t('use_my_gps'),
             icon: _locating
                 ? const SizedBox(
                     width: 20,
@@ -153,12 +163,15 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             options: MapOptions(
               initialCenter: _selectedPoint,
               initialZoom: 15,
-              onTap: (_, latLng) => _selectCoordinates(latLng),
+              onTap: (_, latLng) => _selectCoordinates(
+                latLng,
+                resolvingLabel: l10n.t('resolving_address'),
+              ),
             ),
             children: [
               TileLayer(
                 urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.galarmy.app',
+                userAgentPackageName: 'com.galarmy.galarmy',
               ),
               CircleLayer(
                 circles: [
@@ -188,7 +201,6 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
               ),
             ],
           ),
-          // Search bar
           Positioned(
             top: 12,
             left: 14,
@@ -198,13 +210,13 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                 Material(
                   elevation: 4,
                   borderRadius: BorderRadius.circular(14),
-                  color: AppTheme.surface,
+                  color: AppTheme.surfaceOf(context),
                   child: TextField(
                     controller: _searchController,
                     textInputAction: TextInputAction.search,
                     onSubmitted: _search,
                     decoration: InputDecoration(
-                      hintText: 'Search station, address, or landmark...',
+                      hintText: l10n.t('search_hint'),
                       prefixIcon: const Icon(Icons.search_rounded),
                       suffixIcon: _searching
                           ? const Padding(
@@ -228,15 +240,17 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                     margin: const EdgeInsets.only(top: 6),
                     constraints: const BoxConstraints(maxHeight: 220),
                     decoration: BoxDecoration(
-                      color: AppTheme.surface,
+                      color: AppTheme.surfaceOf(context),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: AppTheme.border),
+                      border: Border.all(color: AppTheme.borderOf(context)),
                     ),
                     child: ListView.separated(
                       shrinkWrap: true,
                       itemCount: _searchResults.length,
-                      separatorBuilder: (_, __) =>
-                          const Divider(height: 1, color: AppTheme.border),
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        color: AppTheme.borderOf(context),
+                      ),
                       itemBuilder: (context, index) {
                         final item = _searchResults[index];
                         return ListTile(
@@ -250,7 +264,8 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                           ),
                           onTap: () => _selectCoordinates(
                             LatLng(item.latitude, item.longitude),
-                            knownName: item.displayName.split(',').take(2).join(', '),
+                            knownName:
+                                item.displayName.split(',').take(2).join(', '),
                           ),
                         );
                       },
@@ -259,17 +274,18 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
               ],
             ),
           ),
-          // Bottom radius & confirm sheet
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: Container(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-              decoration: const BoxDecoration(
-                color: AppTheme.surface,
-                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                border: Border(top: BorderSide(color: AppTheme.border)),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceOf(context),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(24)),
+                border:
+                    Border(top: BorderSide(color: AppTheme.borderOf(context))),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -299,9 +315,10 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Trigger radius',
-                        style: TextStyle(color: AppTheme.textSecondary),
+                      Text(
+                        l10n.t('trigger_radius'),
+                        style: TextStyle(
+                            color: AppTheme.textSecondaryOf(context)),
                       ),
                       Text(
                         _radiusMeters >= 1000
@@ -344,9 +361,9 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                           ),
                         );
                       },
-                      child: const Text(
-                        'Confirm Alarm Zone',
-                        style: TextStyle(
+                      child: Text(
+                        l10n.t('confirm_zone'),
+                        style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
                         ),

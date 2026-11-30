@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 
+import 'l10n/app_localizations.dart';
 import 'models/location_alarm.dart';
 import 'screens/alarm_ring_screen.dart';
 import 'screens/home_screen.dart';
@@ -19,23 +21,49 @@ class GalarmyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final child = MaterialApp(
-      title: 'Galarmy — Location Alarm',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: const _RootGate(),
-    );
+    const app = _GalarmyMaterialApp();
 
     if (controller != null) {
       return ChangeNotifierProvider.value(
         value: controller!,
-        child: child,
+        child: app,
       );
     }
 
     return ChangeNotifierProvider(
       create: (_) => AlarmController()..initialize(),
-      child: child,
+      child: app,
+    );
+  }
+}
+
+class _GalarmyMaterialApp extends StatelessWidget {
+  const _GalarmyMaterialApp();
+
+  @override
+  Widget build(BuildContext context) {
+    final themeMode = context.select<AlarmController, ThemeMode>(
+      (c) => c.themeMode,
+    );
+    final locale = context.select<AlarmController, Locale>(
+      (c) => c.locale,
+    );
+
+    return MaterialApp(
+      title: 'Galarmy',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: themeMode,
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      home: const _RootGate(),
     );
   }
 }

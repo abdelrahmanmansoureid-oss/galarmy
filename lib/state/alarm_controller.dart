@@ -1,13 +1,16 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
+import '../models/app_settings.dart';
 import '../models/location_alarm.dart';
 import '../services/alarm_audio_service.dart';
 import '../services/alarm_storage_service.dart';
 import '../services/geofence_evaluator.dart';
 import '../services/geofence_service.dart';
+import '../services/google_backup_service.dart';
 import '../services/notification_service.dart';
 
 class AlarmController extends ChangeNotifier {
@@ -15,14 +18,17 @@ class AlarmController extends ChangeNotifier {
   final AlarmAudioService _audio;
   final GeofenceService _geofence;
   final NotificationService _notifications;
+  final GoogleBackupService _googleBackup;
 
   List<LocationAlarm> _alarms = [];
+  AppSettings _settings = const AppSettings();
   LocationAlarm? _activeRingingAlarm;
   Position? _currentPosition;
   LocationPermission _permission = LocationPermission.denied;
   bool _locationServiceEnabled = true;
   bool _isMonitoring = false;
   bool _isLoading = true;
+  bool _isSyncingGoogle = false;
 
   StreamSubscription<Position>? _foregroundPosSub;
   StreamSubscription<Map<String, dynamic>?>? _bgTriggerSub;
@@ -34,18 +40,27 @@ class AlarmController extends ChangeNotifier {
     AlarmAudioService? audio,
     GeofenceService? geofence,
     NotificationService? notifications,
+    GoogleBackupService? googleBackup,
   })  : _storage = storage ?? AlarmStorageService(),
         _audio = audio ?? AlarmAudioService(),
         _geofence = geofence ?? GeofenceService(),
-        _notifications = notifications ?? NotificationService();
+        _notifications = notifications ?? NotificationService(),
+        _googleBackup = googleBackup ?? GoogleBackupService();
 
   List<LocationAlarm> get alarms => List.unmodifiable(_alarms);
+  AppSettings get settings => _settings;
+  ThemeMode get themeMode => _settings.themeMode;
+  Locale get locale => _settings.locale;
   LocationAlarm? get activeRingingAlarm => _activeRingingAlarm;
   Position? get currentPosition => _currentPosition;
   LocationPermission get permission => _permission;
   bool get locationServiceEnabled => _locationServiceEnabled;
   bool get isMonitoring => _isMonitoring;
   bool get isLoading => _isLoading;
+  bool get isSyncingGoogle => _isSyncingGoogle;
+
+  GoogleSignInAccount? get googleUser => _googleBackup.currentUser;
+  bool get isGoogleSignedIn => _googleBackup.isSignedIn;
 
   bool get hasAnyEnabledAlarm => _alarms.any((a) => a.isEnabled);
 
@@ -61,8 +76,10 @@ class AlarmController extends ChangeNotifier {
     notifyListeners();
 
     await _notifications.initialize();
+    _settings = await _storage.loadSettings();
     _alarms = await _storage.loadAlarms();
     await refreshPermissionStatus();
+    await _googleBackup.trySilentSignIn();
 
     try {
       _bgTriggerSub = _geofence.onAlarmTriggered.listen((event) async {
@@ -119,6 +136,9 @@ class AlarmController extends ChangeNotifier {
       _permission = await Geolocator.checkPermission();
       if (hasAnyLocationPermission && _locationServiceEnabled) {
         _currentPosition ??= await Geolocator.getLastKnownPosition();
+        if (hasAnyEnabledAlarm && !_isMonitoring) {
+          await startMonitoring();
+        }
       }
     } catch (_) {
       // Safe fallback on unsupported desktop test runners.
@@ -127,7 +147,10 @@ class AlarmController extends ChangeNotifier {
   }
 
   Future<bool> requestLocationAndNotificationPermissions() async {
-    await _notifications.requestPermissions();
+    try {
+      await _notifications.requestPermissions();
+    } catch (_) {}
+
     _locationServiceEnabled = await Geolocator.isLocationServiceEnabled();
     if (!_locationServiceEnabled) {
       notifyListeners();
@@ -136,10 +159,6 @@ class AlarmController extends ChangeNotifier {
 
     var perm = await Geolocator.checkPermission();
     if (perm == LocationPermission.denied) {
-      perm = await Geolocator.requestPermission();
-    }
-    if (perm == LocationPermission.whileInUse) {
-      // Prompt once more for "Always" on Android 10+ / iOS for background radar.
       perm = await Geolocator.requestPermission();
     }
 
@@ -161,10 +180,97 @@ class AlarmController extends ChangeNotifier {
     return hasAnyLocationPermission;
   }
 
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _settings = _settings.copyWith(themeMode: mode);
+    await _storage.saveSettings(_settings);
+    notifyListeners();
+    _autoSyncInBackground();
+  }
+
+  Future<void> setLanguageCode(String code) async {
+    _settings = _settings.copyWith(languageCode: code);
+    await _storage.saveSettings(_settings);
+    notifyListeners();
+    _autoSyncInBackground();
+  }
+
+  Future<void> setAutoSyncGoogle(bool enabled) async {
+    _settings = _settings.copyWith(autoSyncGoogle: enabled);
+    await _storage.saveSettings(_settings);
+    notifyListeners();
+  }
+
+  Future<bool> signInWithGoogle() async {
+    try {
+      final account = await _googleBackup.signIn();
+      notifyListeners();
+      return account != null;
+    } catch (_) {
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<void> signOutGoogle() async {
+    await _googleBackup.signOut();
+    notifyListeners();
+  }
+
+  Future<bool> backupToGoogle() async {
+    if (!isGoogleSignedIn) return false;
+    _isSyncingGoogle = true;
+    notifyListeners();
+    try {
+      final now = DateTime.now();
+      final nextSettings = _settings.copyWith(lastSyncedAt: now);
+      await _googleBackup.uploadBackup(alarms: _alarms, settings: nextSettings);
+      _settings = nextSettings;
+      await _storage.saveSettings(_settings);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _isSyncingGoogle = false;
+      notifyListeners();
+    }
+  }
+
+  /// Returns `true` if a backup was restored, `false` if none existed, or
+  /// throws on network/auth error.
+  Future<bool> restoreFromGoogle() async {
+    if (!isGoogleSignedIn) return false;
+    _isSyncingGoogle = true;
+    notifyListeners();
+    try {
+      final payload = await _googleBackup.restoreBackup();
+      if (payload == null) return false;
+
+      _alarms = payload.alarms;
+      _settings = payload.settings.copyWith(lastSyncedAt: DateTime.now());
+      await _storage.saveAlarms(_alarms);
+      await _storage.saveSettings(_settings);
+      if (hasAnyEnabledAlarm && hasAnyLocationPermission) {
+        await startMonitoring();
+      }
+      return true;
+    } finally {
+      _isSyncingGoogle = false;
+      notifyListeners();
+    }
+  }
+
+  void _autoSyncInBackground() {
+    if (_settings.autoSyncGoogle && isGoogleSignedIn) {
+      unawaited(backupToGoogle());
+    }
+  }
+
   Future<void> startMonitoring() async {
     if (!hasAnyLocationPermission) return;
 
-    await _geofence.startMonitoring();
+    try {
+      await _geofence.startMonitoring();
+    } catch (_) {}
     await _foregroundPosSub?.cancel();
 
     _foregroundPosSub = Geolocator.getPositionStream(
@@ -185,7 +291,9 @@ class AlarmController extends ChangeNotifier {
   Future<void> stopMonitoring() async {
     await _foregroundPosSub?.cancel();
     _foregroundPosSub = null;
-    await _geofence.stopMonitoring();
+    try {
+      await _geofence.stopMonitoring();
+    } catch (_) {}
     _isMonitoring = false;
     notifyListeners();
   }
@@ -273,6 +381,7 @@ class AlarmController extends ChangeNotifier {
       await startMonitoring();
     }
     notifyListeners();
+    _autoSyncInBackground();
   }
 
   Future<void> updateAlarm(LocationAlarm updated) async {
@@ -284,6 +393,7 @@ class AlarmController extends ChangeNotifier {
       await stopMonitoring();
     }
     notifyListeners();
+    _autoSyncInBackground();
   }
 
   Future<void> toggleAlarm(String alarmId, bool enabled) async {
@@ -304,6 +414,7 @@ class AlarmController extends ChangeNotifier {
       await stopMonitoring();
     }
     notifyListeners();
+    _autoSyncInBackground();
   }
 
   Future<void> deleteAlarm(String alarmId) async {
@@ -313,6 +424,7 @@ class AlarmController extends ChangeNotifier {
       await stopMonitoring();
     }
     notifyListeners();
+    _autoSyncInBackground();
   }
 
   double? distanceTo(LocationAlarm alarm) {

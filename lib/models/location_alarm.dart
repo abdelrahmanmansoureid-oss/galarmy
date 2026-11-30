@@ -1,11 +1,13 @@
 import 'dart:math' as math;
 
+import '../l10n/app_localizations.dart';
 import 'mission_config.dart';
 
 enum AlarmSound {
   classic,
   digital,
   gentle,
+  custom,
 }
 
 extension AlarmSoundExt on AlarmSound {
@@ -17,13 +19,29 @@ extension AlarmSoundExt on AlarmSound {
         return 'Digital Pulse';
       case AlarmSound.gentle:
         return 'Gentle Chime';
+      case AlarmSound.custom:
+        return 'Custom Ringtone';
     }
   }
 
-  /// Asset path relative to `assets/` for `AssetSource`.
+  String localizedName(AppLocalizations l10n) {
+    switch (this) {
+      case AlarmSound.classic:
+        return l10n.t('sound_classic');
+      case AlarmSound.digital:
+        return l10n.t('sound_digital');
+      case AlarmSound.gentle:
+        return l10n.t('sound_gentle');
+      case AlarmSound.custom:
+        return l10n.t('custom_ringtone');
+    }
+  }
+
+  /// Asset path relative to `assets/` for built-in sounds.
   String get assetPath {
     switch (this) {
       case AlarmSound.classic:
+      case AlarmSound.custom:
         return 'sounds/classic_alarm.wav';
       case AlarmSound.digital:
         return 'sounds/digital_pulse.wav';
@@ -36,17 +54,6 @@ extension AlarmSoundExt on AlarmSound {
 enum TriggerMode {
   onEnterRecurring,
   triggerOnce,
-}
-
-extension TriggerModeExt on TriggerMode {
-  String get displayName {
-    switch (this) {
-      case TriggerMode.onEnterRecurring:
-        return 'Every time I arrive';
-      case TriggerMode.triggerOnce:
-        return 'Trigger once & turn off';
-    }
-  }
 }
 
 class LocationAlarm {
@@ -62,6 +69,8 @@ class LocationAlarm {
   /// Weekday numbers 1 (Mon) .. 7 (Sun). Empty means active every day.
   final List<int> activeDays;
   final AlarmSound sound;
+  final String? customSoundPath;
+  final String? customSoundName;
   final double volume;
   final bool gradualVolume;
   final bool vibrate;
@@ -85,6 +94,8 @@ class LocationAlarm {
     this.triggerMode = TriggerMode.onEnterRecurring,
     this.activeDays = const [],
     this.sound = AlarmSound.classic,
+    this.customSoundPath,
+    this.customSoundName,
     this.volume = 1.0,
     this.gradualVolume = true,
     this.vibrate = true,
@@ -142,15 +153,27 @@ class LocationAlarm {
       7: 'Sun',
     };
     final sorted = [...activeDays]..sort();
-    if (sorted.length == 5 &&
-        sorted[0] == 1 &&
-        sorted[4] == 5) {
+    if (sorted.length == 5 && sorted[0] == 1 && sorted[4] == 5) {
       return 'Weekdays';
     }
     if (sorted.length == 2 && sorted[0] == 6 && sorted[1] == 7) {
       return 'Weekends';
     }
     return sorted.map((d) => names[d] ?? '').join(', ');
+  }
+
+  String localizedDaysSummary(AppLocalizations l10n) {
+    if (activeDays.isEmpty || activeDays.length == 7) {
+      return l10n.t('every_day');
+    }
+    final sorted = [...activeDays]..sort();
+    if (sorted.length == 5 && sorted[0] == 1 && sorted[4] == 5) {
+      return l10n.t('weekdays');
+    }
+    if (sorted.length == 2 && sorted[0] == 6 && sorted[1] == 7) {
+      return l10n.t('weekends');
+    }
+    return sorted.map(l10n.weekdayName).join(', ');
   }
 
   LocationAlarm copyWith({
@@ -164,6 +187,9 @@ class LocationAlarm {
     TriggerMode? triggerMode,
     List<int>? activeDays,
     AlarmSound? sound,
+    String? customSoundPath,
+    String? customSoundName,
+    bool clearCustomSound = false,
     double? volume,
     bool? gradualVolume,
     bool? vibrate,
@@ -186,6 +212,10 @@ class LocationAlarm {
       triggerMode: triggerMode ?? this.triggerMode,
       activeDays: activeDays ?? this.activeDays,
       sound: sound ?? this.sound,
+      customSoundPath:
+          clearCustomSound ? null : (customSoundPath ?? this.customSoundPath),
+      customSoundName:
+          clearCustomSound ? null : (customSoundName ?? this.customSoundName),
       volume: volume ?? this.volume,
       gradualVolume: gradualVolume ?? this.gradualVolume,
       vibrate: vibrate ?? this.vibrate,
@@ -210,6 +240,8 @@ class LocationAlarm {
       'triggerMode': triggerMode.name,
       'activeDays': activeDays,
       'sound': sound.name,
+      'customSoundPath': customSoundPath,
+      'customSoundName': customSoundName,
       'volume': volume,
       'gradualVolume': gradualVolume,
       'vibrate': vibrate,
@@ -243,6 +275,8 @@ class LocationAlarm {
         (e) => e.name == json['sound'],
         orElse: () => AlarmSound.classic,
       ),
+      customSoundPath: json['customSoundPath'] as String?,
+      customSoundName: json['customSoundName'] as String?,
       volume: (json['volume'] as num?)?.toDouble() ?? 1.0,
       gradualVolume: json['gradualVolume'] as bool? ?? true,
       vibrate: json['vibrate'] as bool? ?? true,
