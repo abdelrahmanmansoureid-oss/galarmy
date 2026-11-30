@@ -1,0 +1,40 @@
+name: Build iOS (Unsigned IPA)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies, analyze, and run tests
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter test
+
+      - name: Build unsigned iOS app
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package unsigned IPA for sideloading (AltStore / Sideloadly)
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -r -y Galarmy-unsigned.ipa Payload
+
+      - name: Upload Galarmy-unsigned.ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Galarmy-unsigned-ipa
+          path: Galarmy-unsigned.ipa
