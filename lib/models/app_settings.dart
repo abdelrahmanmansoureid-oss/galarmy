@@ -2,18 +2,22 @@ import 'package:flutter/material.dart';
 
 class AppSettings {
   final ThemeMode themeMode;
+
+  /// `'system'` (match device), `'en'`, or `'ar'`.
   final String languageCode;
   final bool autoSyncGoogle;
   final DateTime? lastSyncedAt;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
-    this.languageCode = 'en',
+    this.languageCode = 'system',
     this.autoSyncGoogle = true,
     this.lastSyncedAt,
   });
 
-  Locale get locale => Locale(languageCode);
+  /// Returns `null` when matching device locale so `MaterialApp` resolves it.
+  Locale? get locale =>
+      languageCode == 'system' ? null : Locale(languageCode);
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -46,7 +50,7 @@ class AppSettings {
         (e) => e.name == json['themeMode'],
         orElse: () => ThemeMode.system,
       ),
-      languageCode: json['languageCode'] as String? ?? 'en',
+      languageCode: json['languageCode'] as String? ?? 'system',
       autoSyncGoogle: json['autoSyncGoogle'] as bool? ?? true,
       lastSyncedAt: json['lastSyncedAt'] != null
           ? DateTime.tryParse(json['lastSyncedAt'] as String)

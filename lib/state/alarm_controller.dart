@@ -57,7 +57,8 @@ class AlarmController extends ChangeNotifier {
   List<LocationAlarm> get alarms => List.unmodifiable(_alarms);
   AppSettings get settings => _settings;
   ThemeMode get themeMode => _settings.themeMode;
-  Locale get locale => _settings.locale;
+  Locale? get locale => _settings.locale;
+  String get languageSetting => _settings.languageCode;
   LocationAlarm? get activeRingingAlarm => _activeRingingAlarm;
   Position? get currentPosition => _currentPosition;
   LocationPermission get permission => _permission;

@@ -300,6 +300,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     child: SegmentedButton<String>(
                       segments: [
                         ButtonSegment(
+                          value: 'system',
+                          label: Text(l10n.t('theme_system')),
+                        ),
+                        ButtonSegment(
                           value: 'en',
                           label: Text(l10n.t('lang_en')),
                         ),
@@ -308,7 +312,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           label: Text(l10n.t('lang_ar')),
                         ),
                       ],
-                      selected: {controller.locale.languageCode},
+                      selected: {controller.languageSetting},
                       onSelectionChanged: (s) =>
                           controller.setLanguageCode(s.first),
                     ),

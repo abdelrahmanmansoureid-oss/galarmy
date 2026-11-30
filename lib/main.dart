@@ -45,7 +45,7 @@ class _GalarmyMaterialApp extends StatelessWidget {
     final themeMode = context.select<AlarmController, ThemeMode>(
       (c) => c.themeMode,
     );
-    final locale = context.select<AlarmController, Locale>(
+    final locale = context.select<AlarmController, Locale?>(
       (c) => c.locale,
     );
 
@@ -57,12 +57,28 @@ class _GalarmyMaterialApp extends StatelessWidget {
       themeMode: themeMode,
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
+      localeResolutionCallback: (deviceLocale, supportedLocales) {
+        if (deviceLocale != null && deviceLocale.languageCode == 'ar') {
+          return const Locale('ar');
+        }
+        return const Locale('en');
+      },
       localizationsDelegates: const [
         AppLocalizations.delegate,
         GlobalMaterialLocalizations.delegate,
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final scaled = mq.textScaler.scale(1.0) * 1.10;
+        return MediaQuery(
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(scaled.clamp(1.10, 1.45)),
+          ),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const _RootGate(),
     );
   }

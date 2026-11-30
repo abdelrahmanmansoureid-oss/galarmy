@@ -12,7 +12,8 @@ void main() {
   test('AppSettings serializes themeMode and languageCode', () {
     const defaults = AppSettings();
     expect(defaults.themeMode, ThemeMode.system);
-    expect(defaults.languageCode, 'en');
+    expect(defaults.languageCode, 'system');
+    expect(defaults.locale, isNull);
 
     final custom = defaults.copyWith(
       themeMode: ThemeMode.light,
@@ -22,6 +23,7 @@ void main() {
     final decoded = AppSettings.fromJson(custom.toJson());
     expect(decoded.themeMode, ThemeMode.light);
     expect(decoded.languageCode, 'ar');
+    expect(decoded.locale, const Locale('ar'));
     expect(decoded.autoSyncGoogle, isFalse);
   });
 
@@ -74,6 +76,7 @@ void main() {
     await tester.tap(find.text('العربية'));
     await tester.pumpAndSettle();
 
-    expect(controller.locale.languageCode, 'ar');
+    expect(controller.languageSetting, 'ar');
+    expect(controller.locale?.languageCode, 'ar');
   });
 }
