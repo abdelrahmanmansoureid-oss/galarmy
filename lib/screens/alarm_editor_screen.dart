@@ -84,9 +84,7 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
           initialLatitude: _latitude,
           initialLongitude: _longitude,
           initialRadiusMeters: _radiusMeters,
-          initialLocationName: _locationName.isNotEmpty
-              ? _locationName
-              : l10n.t('tap_pick_map'),
+          initialLocationName: _locationName,
         ),
       ),
     );

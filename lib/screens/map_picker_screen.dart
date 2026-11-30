@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
@@ -42,14 +44,20 @@ class MapPickerScreen extends StatefulWidget {
 class _MapPickerScreenState extends State<MapPickerScreen> {
   final MapController _mapController = MapController();
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   final GeocodingService _geocoder = GeocodingService();
 
+  Timer? _debounce;
   late LatLng _selectedPoint;
   late double _radiusMeters;
   late String _locationName;
   List<PlaceSearchResult> _searchResults = [];
   bool _searching = false;
+  bool _hasSearched = false;
+  bool _searchNetworkError = false;
   bool _locating = false;
+
+  static const List<double> _radiusPresets = [150, 300, 500, 1000, 2000];
 
   @override
   void initState() {
@@ -57,43 +65,114 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     _selectedPoint = LatLng(widget.initialLatitude, widget.initialLongitude);
     _radiusMeters = widget.initialRadiusMeters.clamp(100, 5000);
     _locationName = widget.initialLocationName;
+
+    if (_locationName.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _autoCenterOnStartup();
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  Future<void> _search(String query) async {
-    if (query.trim().isEmpty) {
-      setState(() => _searchResults = []);
+  Future<void> _autoCenterOnStartup() async {
+    try {
+      final perm = await Geolocator.checkPermission();
+      if (perm != LocationPermission.always &&
+          perm != LocationPermission.whileInUse) {
+        return;
+      }
+      final pos = await Geolocator.getLastKnownPosition() ??
+          await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.medium,
+              timeLimit: Duration(seconds: 5),
+            ),
+          );
+      if (!mounted) return;
+      final point = LatLng(pos.latitude, pos.longitude);
+      await _selectCoordinates(point);
+    } catch (_) {}
+  }
+
+  void _onSearchChanged(String value) {
+    setState(() {});
+    _debounce?.cancel();
+    if (value.trim().length < 2) {
+      setState(() {
+        _searchResults = [];
+        _hasSearched = false;
+        _searchNetworkError = false;
+      });
       return;
     }
-    setState(() => _searching = true);
-    final results = await _geocoder.searchPlaces(query);
+    _debounce = Timer(const Duration(milliseconds: 420), () {
+      _search(value);
+    });
+  }
+
+  Future<void> _search(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      setState(() {
+        _searchResults = [];
+        _hasSearched = false;
+        _searchNetworkError = false;
+      });
+      return;
+    }
+
+    setState(() {
+      _searching = true;
+      _searchNetworkError = false;
+    });
+
+    final result = await _geocoder.searchPlaces(
+      trimmed,
+      nearLatitude: _selectedPoint.latitude,
+      nearLongitude: _selectedPoint.longitude,
+    );
     if (!mounted) return;
+
     setState(() {
       _searching = false;
-      _searchResults = results;
+      _hasSearched = true;
+      _searchResults = result.results;
+      _searchNetworkError = result.hasNetworkError;
     });
+  }
+
+  double _zoomForRadius(double radiusMeters) {
+    if (radiusMeters <= 200) return 16.2;
+    if (radiusMeters <= 400) return 15.3;
+    if (radiusMeters <= 800) return 14.3;
+    if (radiusMeters <= 1500) return 13.4;
+    if (radiusMeters <= 3000) return 12.4;
+    return 11.6;
   }
 
   Future<void> _selectCoordinates(
     LatLng point, {
     String? knownName,
-    String resolvingLabel = 'Resolving address...',
+    double? zoom,
   }) async {
+    _searchFocus.unfocus();
     setState(() {
       _selectedPoint = point;
       _searchResults = [];
-      if (knownName != null) {
-        _locationName = knownName;
-      } else {
-        _locationName = resolvingLabel;
-      }
+      _hasSearched = false;
+      _searchNetworkError = false;
+      _locationName = knownName ?? '';
     });
-    _mapController.move(point, _mapController.camera.zoom);
+    _mapController.move(point, zoom ?? _zoomForRadius(_radiusMeters));
 
     if (knownName == null) {
       final resolved =
@@ -121,7 +200,11 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
         );
         await _selectCoordinates(
           LatLng(pos.latitude, pos.longitude),
-          resolvingLabel: l10n.t('resolving_address'),
+          zoom: _zoomForRadius(_radiusMeters),
+        );
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.t('perm_needed_title'))),
         );
       }
     } catch (_) {
@@ -135,9 +218,26 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
     }
   }
 
+  void _zoomBy(double delta) {
+    final nextZoom = (_mapController.camera.zoom + delta).clamp(3.0, 19.0);
+    _mapController.move(_mapController.camera.center, nextZoom);
+  }
+
+  void _setRadius(double meters) {
+    setState(() => _radiusMeters = meters);
+    _mapController.move(_selectedPoint, _zoomForRadius(meters));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tileUrl = isDark
+        ? 'https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png'
+        : 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png';
+
+    final showDropdown = _searchResults.isNotEmpty ||
+        (_hasSearched && !_searching && _searchController.text.trim().isNotEmpty);
 
     return Scaffold(
       appBar: AppBar(
@@ -162,15 +262,15 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
             mapController: _mapController,
             options: MapOptions(
               initialCenter: _selectedPoint,
-              initialZoom: 15,
+              initialZoom: _zoomForRadius(_radiusMeters),
               onTap: (_, latLng) => _selectCoordinates(
                 latLng,
-                resolvingLabel: l10n.t('resolving_address'),
+                zoom: _mapController.camera.zoom,
               ),
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: tileUrl,
                 userAgentPackageName: 'com.galarmy.galarmy',
               ),
               CircleLayer(
@@ -189,18 +289,49 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                 markers: [
                   Marker(
                     point: _selectedPoint,
-                    width: 44,
-                    height: 44,
+                    width: 48,
+                    height: 48,
+                    alignment: Alignment.topCenter,
                     child: const Icon(
                       Icons.location_pin,
                       color: AppTheme.accent,
-                      size: 44,
+                      size: 48,
                     ),
                   ),
                 ],
               ),
             ],
           ),
+
+          // Center crosshair so user can also pan + tap "Set Pin Here"
+          IgnorePointer(
+            child: Center(
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 140),
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppTheme.accent.withValues(alpha: 0.55),
+                    width: 1.5,
+                  ),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: const BoxDecoration(
+                      color: AppTheme.accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+          // Top search bar & live autocomplete dropdown
           Positioned(
             top: 12,
             left: 14,
@@ -213,14 +344,19 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                   color: AppTheme.surfaceOf(context),
                   child: TextField(
                     controller: _searchController,
+                    focusNode: _searchFocus,
                     textInputAction: TextInputAction.search,
+                    onChanged: _onSearchChanged,
                     onSubmitted: _search,
                     decoration: InputDecoration(
                       hintText: l10n.t('search_hint'),
                       prefixIcon: const Icon(Icons.search_rounded),
-                      suffixIcon: _searching
-                          ? const Padding(
-                              padding: EdgeInsets.all(12),
+                      suffixIcon: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_searching)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 10),
                               child: SizedBox(
                                 width: 18,
                                 height: 18,
@@ -228,64 +364,199 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                                     CircularProgressIndicator(strokeWidth: 2),
                               ),
                             )
-                          : IconButton(
-                              icon: const Icon(Icons.arrow_forward_rounded),
-                              onPressed: () => _search(_searchController.text),
+                          else if (_searchController.text.isNotEmpty)
+                            IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 20),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchResults = [];
+                                  _hasSearched = false;
+                                  _searchNetworkError = false;
+                                });
+                              },
                             ),
+                          IconButton(
+                            icon: const Icon(Icons.arrow_forward_rounded),
+                            onPressed: () => _search(_searchController.text),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                if (_searchResults.isNotEmpty)
+                if (showDropdown)
                   Container(
                     margin: const EdgeInsets.only(top: 6),
-                    constraints: const BoxConstraints(maxHeight: 220),
+                    constraints: const BoxConstraints(maxHeight: 240),
                     decoration: BoxDecoration(
                       color: AppTheme.surfaceOf(context),
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: AppTheme.borderOf(context)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 12,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
                     ),
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: _searchResults.length,
-                      separatorBuilder: (_, __) => Divider(
-                        height: 1,
-                        color: AppTheme.borderOf(context),
-                      ),
-                      itemBuilder: (context, index) {
-                        final item = _searchResults[index];
-                        return ListTile(
-                          dense: true,
-                          leading: const Icon(Icons.place_outlined,
-                              color: AppTheme.accent),
-                          title: Text(
-                            item.displayName,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
+                    child: _searchResults.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _searchNetworkError
+                                      ? Icons.wifi_off_rounded
+                                      : Icons.search_off_rounded,
+                                  size: 20,
+                                  color: AppTheme.textSecondaryOf(context),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    _searchNetworkError
+                                        ? l10n.t('search_network_error')
+                                        : l10n.t('no_places_found'),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: AppTheme.textSecondaryOf(context),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        : ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: _searchResults.length,
+                            separatorBuilder: (_, __) => Divider(
+                              height: 1,
+                              color: AppTheme.borderOf(context),
+                            ),
+                            itemBuilder: (context, index) {
+                              final item = _searchResults[index];
+                              return ListTile(
+                                dense: true,
+                                leading: const Icon(Icons.place_rounded,
+                                    color: AppTheme.accent),
+                                title: Text(
+                                  item.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w600),
+                                ),
+                                subtitle: item.subtitle.isNotEmpty
+                                    ? Text(
+                                        item.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color:
+                                              AppTheme.textSecondaryOf(context),
+                                        ),
+                                      )
+                                    : null,
+                                onTap: () {
+                                  _searchController.text = item.title;
+                                  _selectCoordinates(
+                                    LatLng(item.latitude, item.longitude),
+                                    knownName: item.displayName,
+                                    zoom: _zoomForRadius(_radiusMeters),
+                                  );
+                                },
+                              );
+                            },
                           ),
-                          onTap: () => _selectCoordinates(
-                            LatLng(item.latitude, item.longitude),
-                            knownName:
-                                item.displayName.split(',').take(2).join(', '),
-                          ),
-                        );
-                      },
-                    ),
                   ),
               ],
             ),
           ),
+
+          // Right-side map zoom & center buttons
+          Positioned(
+            right: 14,
+            bottom: 248,
+            child: Column(
+              children: [
+                _MapControlButton(
+                  icon: Icons.add_rounded,
+                  onTap: () => _zoomBy(1.0),
+                ),
+                const SizedBox(height: 8),
+                _MapControlButton(
+                  icon: Icons.remove_rounded,
+                  onTap: () => _zoomBy(-1.0),
+                ),
+                const SizedBox(height: 8),
+                _MapControlButton(
+                  icon: Icons.center_focus_strong_rounded,
+                  tooltip: l10n.t('recenter_pin'),
+                  onTap: () => _mapController.move(
+                    _selectedPoint,
+                    _zoomForRadius(_radiusMeters),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Drop pin at current map center pill
+          Positioned(
+            left: 14,
+            bottom: 248,
+            child: ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppTheme.surfaceOf(context),
+                foregroundColor: AppTheme.textPrimaryOf(context),
+                elevation: 3,
+                side: BorderSide(color: AppTheme.borderOf(context)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+              onPressed: () {
+                final center = _mapController.camera.center;
+                _selectCoordinates(
+                  center,
+                  zoom: _mapController.camera.zoom,
+                );
+              },
+              icon: const Icon(Icons.push_pin_rounded,
+                  size: 18, color: AppTheme.accent),
+              label: Text(
+                l10n.t('drop_pin_here'),
+                style:
+                    const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+
+          // Bottom radius presets + slider + confirm card
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 20),
               decoration: BoxDecoration(
                 color: AppTheme.surfaceOf(context),
                 borderRadius:
                     const BorderRadius.vertical(top: Radius.circular(24)),
                 border:
                     Border(top: BorderSide(color: AppTheme.borderOf(context))),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Colors.black26,
+                    blurRadius: 14,
+                    offset: Offset(0, -4),
+                  ),
+                ],
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -311,13 +582,14 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         l10n.t('trigger_radius'),
                         style: TextStyle(
+                            fontSize: 13,
                             color: AppTheme.textSecondaryOf(context)),
                       ),
                       Text(
@@ -331,6 +603,34 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 6),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: _radiusPresets.map((preset) {
+                        final selected = (_radiusMeters - preset).abs() < 1;
+                        final label = preset >= 1000
+                            ? '${(preset / 1000).toStringAsFixed(0)} km'
+                            : '${preset.round()} m';
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(label,
+                                style: const TextStyle(fontSize: 12)),
+                            selected: selected,
+                            selectedColor: AppTheme.accentSoft,
+                            visualDensity: VisualDensity.compact,
+                            side: BorderSide(
+                              color: selected
+                                  ? AppTheme.accent
+                                  : AppTheme.borderOf(context),
+                            ),
+                            onSelected: (_) => _setRadius(preset),
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  ),
                   Slider(
                     value: _radiusMeters,
                     min: 100,
@@ -339,10 +639,16 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                     onChanged: (v) {
                       setState(() => _radiusMeters = (v / 50).round() * 50.0);
                     },
+                    onChangeEnd: (v) {
+                      _mapController.move(
+                        _selectedPoint,
+                        _zoomForRadius(_radiusMeters),
+                      );
+                    },
                   ),
                   SizedBox(
                     width: double.infinity,
-                    height: 52,
+                    height: 50,
                     child: ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: AppTheme.accent,
@@ -357,7 +663,9 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                             latitude: _selectedPoint.latitude,
                             longitude: _selectedPoint.longitude,
                             radiusMeters: _radiusMeters,
-                            locationName: _locationName,
+                            locationName: _locationName.isNotEmpty
+                                ? _locationName
+                                : '${_selectedPoint.latitude.toStringAsFixed(4)}, ${_selectedPoint.longitude.toStringAsFixed(4)}',
                           ),
                         );
                       },
@@ -377,5 +685,42 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
         ],
       ),
     );
+  }
+}
+
+class _MapControlButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final String? tooltip;
+
+  const _MapControlButton({
+    required this.icon,
+    required this.onTap,
+    this.tooltip,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final btn = Material(
+      elevation: 3,
+      color: AppTheme.surfaceOf(context),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: AppTheme.borderOf(context)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Icon(icon, size: 22, color: AppTheme.textPrimaryOf(context)),
+        ),
+      ),
+    );
+    if (tooltip != null) {
+      return Tooltip(message: tooltip!, child: btn);
+    }
+    return btn;
   }
 }
