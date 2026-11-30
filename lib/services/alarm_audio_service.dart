@@ -8,6 +8,7 @@ import '../models/location_alarm.dart';
 
 class AlarmAudioService {
   AudioPlayer? _player;
+  StreamSubscription<void>? _completeSub;
   Timer? _rampTimer;
   Timer? _vibrationTimer;
   bool _isRinging = false;
@@ -57,6 +58,15 @@ class AlarmAudioService {
     final startVolume = alarm.gradualVolume ? 0.15 : targetVolume;
     await _audioPlayer.setVolume(startVolume);
     await _audioPlayer.play(_resolveSource(alarm.sound, alarm.customSoundPath));
+
+    // Backup loop listener in case a platform/codec fires completion even in loop mode.
+    _completeSub = _audioPlayer.onPlayerComplete.listen((_) async {
+      if (!_isRinging) return;
+      try {
+        await _audioPlayer
+            .play(_resolveSource(alarm.sound, alarm.customSoundPath));
+      } catch (_) {}
+    });
 
     if (alarm.gradualVolume && targetVolume > startVolume) {
       const steps = 15;
@@ -114,6 +124,8 @@ class AlarmAudioService {
 
   Future<void> stopAlarm() async {
     _isRinging = false;
+    await _completeSub?.cancel();
+    _completeSub = null;
     _rampTimer?.cancel();
     _rampTimer = null;
     _vibrationTimer?.cancel();

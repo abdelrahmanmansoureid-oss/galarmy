@@ -64,8 +64,10 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       hour: existing?.hour ?? 7,
       minute: existing?.minute ?? 0,
     );
-    _triggerMode = existing?.triggerMode ?? TriggerMode.onEnterRecurring;
-    _activeDays = [...(existing?.activeDays ?? const <int>[])];
+    _triggerMode = TriggerMode.onEnterRecurring;
+    final initialDays = existing?.activeDays ?? const <int>[];
+    _activeDays =
+        initialDays.isEmpty ? [1, 2, 3, 4, 5, 6, 7] : [...initialDays];
     _sound = existing?.sound ?? AlarmSound.classic;
     _customSoundPath = existing?.customSoundPath;
     _customSoundName = existing?.customSoundName;
@@ -194,6 +196,12 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
   }
 
   Future<void> _save(AppLocalizations l10n) async {
+    if (_activeDays.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.t('choose_day_error'))),
+      );
+      return;
+    }
     await _previewAudio.stopAlarm();
     final defaultLabel = _alarmType == AlarmType.time
         ? l10n.t('new_time_alarm')
@@ -576,14 +584,49 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
           const SizedBox(height: 14),
           _SectionCard(
             title: l10n.t('schedule_behavior'),
+            trailing: TextButton.icon(
+              onPressed: () {
+                setState(() {
+                  if (_activeDays.length == 7) {
+                    _activeDays = [DateTime.now().weekday];
+                  } else {
+                    _activeDays = [1, 2, 3, 4, 5, 6, 7];
+                  }
+                });
+              },
+              icon: Icon(
+                _activeDays.length == 7
+                    ? Icons.check_circle_rounded
+                    : Icons.select_all_rounded,
+                size: 18,
+                color: _activeDays.length == 7
+                    ? AppTheme.radarGreen
+                    : AppTheme.accent,
+              ),
+              label: Text(
+                l10n.t('every_day'),
+                style: TextStyle(
+                  color: _activeDays.length == 7
+                      ? AppTheme.radarGreen
+                      : AppTheme.accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  l10n.t('active_days_hint'),
+                  _activeDays.isEmpty
+                      ? l10n.t('choose_day_error')
+                      : l10n.t('active_days_hint'),
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppTheme.textSecondaryOf(context),
+                    color: _activeDays.isEmpty
+                        ? Colors.redAccent
+                        : AppTheme.textSecondaryOf(context),
+                    fontWeight:
+                        _activeDays.isEmpty ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -620,23 +663,6 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                       ),
                     );
                   }),
-                ),
-                const SizedBox(height: 14),
-                SegmentedButton<TriggerMode>(
-                  segments: [
-                    ButtonSegment(
-                      value: TriggerMode.onEnterRecurring,
-                      label: Text(l10n.t('recurring')),
-                    ),
-                    ButtonSegment(
-                      value: TriggerMode.triggerOnce,
-                      label: Text(l10n.t('once_only')),
-                    ),
-                  ],
-                  selected: {_triggerMode},
-                  onSelectionChanged: (s) {
-                    setState(() => _triggerMode = s.first);
-                  },
                 ),
               ],
             ),

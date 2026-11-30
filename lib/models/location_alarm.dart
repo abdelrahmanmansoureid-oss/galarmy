@@ -12,6 +12,9 @@ enum AlarmSound {
   classic,
   digital,
   gentle,
+  radarPing,
+  urgentBell,
+  morningHarp,
   custom,
 }
 
@@ -24,6 +27,12 @@ extension AlarmSoundExt on AlarmSound {
         return 'Digital Pulse';
       case AlarmSound.gentle:
         return 'Gentle Chime';
+      case AlarmSound.radarPing:
+        return 'Radar Sonar';
+      case AlarmSound.urgentBell:
+        return 'Urgent Bell';
+      case AlarmSound.morningHarp:
+        return 'Morning Harp';
       case AlarmSound.custom:
         return 'Custom Ringtone';
     }
@@ -37,6 +46,12 @@ extension AlarmSoundExt on AlarmSound {
         return l10n.t('sound_digital');
       case AlarmSound.gentle:
         return l10n.t('sound_gentle');
+      case AlarmSound.radarPing:
+        return l10n.t('sound_radar_ping');
+      case AlarmSound.urgentBell:
+        return l10n.t('sound_urgent_bell');
+      case AlarmSound.morningHarp:
+        return l10n.t('sound_morning_harp');
       case AlarmSound.custom:
         return l10n.t('custom_ringtone');
     }
@@ -52,6 +67,12 @@ extension AlarmSoundExt on AlarmSound {
         return 'sounds/digital_pulse.wav';
       case AlarmSound.gentle:
         return 'sounds/gentle_chime.wav';
+      case AlarmSound.radarPing:
+        return 'sounds/radar_ping.wav';
+      case AlarmSound.urgentBell:
+        return 'sounds/urgent_bell.wav';
+      case AlarmSound.morningHarp:
+        return 'sounds/morning_harp.wav';
     }
   }
 }

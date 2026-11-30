@@ -217,42 +217,26 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                   const Spacer(),
                   const Icon(
                     Icons.alarm_on_rounded,
-                    size: 72,
+                    size: 76,
                     color: AppTheme.accent,
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    l10n.t('entered_zone'),
+                    alarm.isTimeAlarm
+                        ? l10n.t('time_to_ring')
+                        : l10n.t('entered_zone'),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
                       color: AppTheme.textSecondaryOf(context),
                     ),
                   ),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 60,
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.accent,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(18),
-                        ),
-                      ),
-                      onPressed: () {
-                        context.read<AlarmController>().dismissActiveAlarm();
-                      },
-                      icon: const Icon(Icons.alarm_off_rounded),
-                      label: Text(
-                        l10n.t('stop_alarm'),
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
+                  const SizedBox(height: 32),
+                  _SwipeToStopBar(
+                    label: l10n.t('swipe_to_stop'),
+                    onConfirmed: () {
+                      context.read<AlarmController>().dismissActiveAlarm();
+                    },
                   ),
                   const Spacer(),
                 ],
@@ -284,6 +268,150 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SwipeToStopBar extends StatefulWidget {
+  final String label;
+  final VoidCallback onConfirmed;
+
+  const _SwipeToStopBar({
+    required this.label,
+    required this.onConfirmed,
+  });
+
+  @override
+  State<_SwipeToStopBar> createState() => _SwipeToStopBarState();
+}
+
+class _SwipeToStopBarState extends State<_SwipeToStopBar> {
+  double _dragOffset = 0;
+  bool _confirmed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    const double height = 66;
+    const double thumbSize = 54;
+    const double padding = 6;
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxTravel =
+            (constraints.maxWidth - thumbSize - padding * 2).clamp(1.0, 1000.0);
+        final progress = (_dragOffset / maxTravel).clamp(0.0, 1.0);
+
+        return Container(
+          height: height,
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: AppTheme.elevatedOf(context),
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(
+              color: Color.lerp(
+                    AppTheme.borderOf(context),
+                    AppTheme.accent,
+                    progress,
+                  ) ??
+                  AppTheme.accent,
+              width: 1.5,
+            ),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Fill progress bar
+              Positioned.fill(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(height / 2),
+                  child: Align(
+                    alignment:
+                        isRtl ? Alignment.centerRight : Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor:
+                          ((_dragOffset + thumbSize + padding) /
+                                  constraints.maxWidth)
+                              .clamp(0.0, 1.0),
+                      child: Container(
+                        color: AppTheme.accent.withValues(alpha: 0.22),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Opacity(
+                opacity: (1.0 - progress * 1.4).clamp(0.15, 1.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: AppTheme.textPrimaryOf(context),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      isRtl
+                          ? Icons.keyboard_double_arrow_left_rounded
+                          : Icons.keyboard_double_arrow_right_rounded,
+                      color: AppTheme.accent,
+                    ),
+                  ],
+                ),
+              ),
+              Positioned(
+                left: isRtl ? null : padding + _dragOffset,
+                right: isRtl ? padding + _dragOffset : null,
+                child: GestureDetector(
+                  onHorizontalDragUpdate: (details) {
+                    if (_confirmed) return;
+                    final delta = isRtl ? -details.delta.dx : details.delta.dx;
+                    setState(() {
+                      _dragOffset = (_dragOffset + delta).clamp(0.0, maxTravel);
+                    });
+                  },
+                  onHorizontalDragEnd: (_) {
+                    if (_confirmed) return;
+                    if (_dragOffset >= maxTravel * 0.82) {
+                      setState(() {
+                        _confirmed = true;
+                        _dragOffset = maxTravel;
+                      });
+                      widget.onConfirmed();
+                    } else {
+                      setState(() => _dragOffset = 0);
+                    }
+                  },
+                  child: Container(
+                    width: thumbSize,
+                    height: thumbSize,
+                    decoration: const BoxDecoration(
+                      color: AppTheme.accent,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: const Icon(
+                      Icons.alarm_off_rounded,
+                      color: Colors.white,
+                      size: 26,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
