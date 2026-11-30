@@ -105,7 +105,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: Text(
-                      '${l10n.t('location_alarms')} (${controller.alarms.length})',
+                      '${l10n.t('alarms_list')} (${controller.alarms.length})',
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -148,32 +148,41 @@ class _RadarStatusBanner extends StatelessWidget {
     final hasLoc = controller.hasAnyLocationPermission;
     final gpsOn = controller.locationServiceEnabled;
     final monitoring = controller.isMonitoring;
+    final needsLocation =
+        controller.hasAnyEnabledLocationAlarm || controller.alarms.isEmpty;
 
-    // Warning disappears completely as soon as GPS is on and location permission is allowed.
-    final needsAction = !gpsOn || !hasLoc;
+    // Warning disappears completely as soon as GPS is on and location permission is allowed,
+    // or when only time-based alarms are active.
+    final needsAction = needsLocation && (!gpsOn || !hasLoc);
 
     Color accentColor;
     IconData icon;
     String title;
     String subtitle;
 
-    if (!gpsOn) {
+    if (needsLocation && !gpsOn) {
       accentColor = Colors.redAccent;
       icon = Icons.location_off_rounded;
       title = l10n.t('gps_off_title');
       subtitle = l10n.t('gps_off_sub');
-    } else if (!hasLoc) {
+    } else if (needsLocation && !hasLoc) {
       accentColor = AppTheme.radarAmber;
       icon = Icons.security_rounded;
       title = l10n.t('perm_needed_title');
       subtitle = l10n.t('perm_needed_sub');
-    } else if (monitoring || controller.hasAnyEnabledAlarm) {
+    } else if (controller.hasAnyEnabledLocationAlarm &&
+        (monitoring || hasLoc)) {
       accentColor = AppTheme.radarGreen;
       icon = Icons.radar_rounded;
       title = l10n.t('radar_active_title');
       subtitle = controller.currentPosition != null
           ? '${controller.currentPosition!.latitude.toStringAsFixed(4)}, ${controller.currentPosition!.longitude.toStringAsFixed(4)}'
           : l10n.t('radar_active_sub_ready');
+    } else if (controller.hasAnyEnabledTimeAlarm) {
+      accentColor = AppTheme.radarGreen;
+      icon = Icons.alarm_on_rounded;
+      title = l10n.t('time_radar_active');
+      subtitle = l10n.t('time_radar_sub');
     } else {
       accentColor = AppTheme.radarGreen;
       icon = Icons.check_circle_outline_rounded;

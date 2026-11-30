@@ -50,7 +50,12 @@ void main() {
     final answer = op == '+' ? a + b : a - b;
 
     for (final ch in answer.toString().split('')) {
-      await tester.tap(find.text(ch));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ElevatedButton),
+          matching: find.text(ch),
+        ),
+      );
       await tester.pump();
     }
     await tester.tap(find.text('Check Answer'));

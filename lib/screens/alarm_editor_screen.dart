@@ -28,10 +28,12 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
   final _labelController = TextEditingController();
   final AlarmAudioService _previewAudio = AlarmAudioService();
 
+  late AlarmType _alarmType;
   late double _latitude;
   late double _longitude;
   late double _radiusMeters;
   late String _locationName;
+  late TimeOfDay _timeOfDay;
   late TriggerMode _triggerMode;
   late List<int> _activeDays;
   late AlarmSound _sound;
@@ -53,10 +55,15 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     final pos = context.read<AlarmController>().currentPosition;
 
     _labelController.text = existing?.label ?? '';
+    _alarmType = existing?.alarmType ?? AlarmType.location;
     _latitude = existing?.latitude ?? pos?.latitude ?? 37.7749;
     _longitude = existing?.longitude ?? pos?.longitude ?? -122.4194;
     _radiusMeters = existing?.radiusMeters ?? 300;
     _locationName = existing?.locationName ?? '';
+    _timeOfDay = TimeOfDay(
+      hour: existing?.hour ?? 7,
+      minute: existing?.minute ?? 0,
+    );
     _triggerMode = existing?.triggerMode ?? TriggerMode.onEnterRecurring;
     _activeDays = [...(existing?.activeDays ?? const <int>[])];
     _sound = existing?.sound ?? AlarmSound.classic;
@@ -176,23 +183,41 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     }
   }
 
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _timeOfDay,
+    );
+    if (picked != null) {
+      setState(() => _timeOfDay = picked);
+    }
+  }
+
   Future<void> _save(AppLocalizations l10n) async {
     await _previewAudio.stopAlarm();
+    final defaultLabel = _alarmType == AlarmType.time
+        ? l10n.t('new_time_alarm')
+        : l10n.t('new_location_alarm');
     final label = _labelController.text.trim().isEmpty
-        ? l10n.t('new_location_alarm')
+        ? defaultLabel
         : _labelController.text.trim();
 
-    final resolvedLocationName = _locationName.isNotEmpty
-        ? _locationName
-        : '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}';
+    final resolvedLocationName = _alarmType == AlarmType.time
+        ? ''
+        : (_locationName.isNotEmpty
+            ? _locationName
+            : '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}');
 
     final alarm = LocationAlarm(
       id: widget.existing?.id ?? const Uuid().v4(),
+      alarmType: _alarmType,
       label: label,
       locationName: resolvedLocationName,
       latitude: _latitude,
       longitude: _longitude,
       radiusMeters: _radiusMeters,
+      hour: _timeOfDay.hour,
+      minute: _timeOfDay.minute,
       isEnabled: widget.existing?.isEnabled ?? true,
       triggerMode: _triggerMode,
       activeDays: _activeDays,
@@ -243,7 +268,11 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          isEditing ? l10n.t('edit_alarm') : l10n.t('new_location_alarm'),
+          isEditing
+              ? l10n.t('edit_alarm')
+              : (_alarmType == AlarmType.time
+                  ? l10n.t('new_time_alarm')
+                  : l10n.t('new_location_alarm')),
         ),
         actions: [
           if (isEditing)
@@ -258,6 +287,31 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
         children: [
+          _SectionCard(
+            title: l10n.t('alarm_type'),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<AlarmType>(
+                segments: [
+                  ButtonSegment(
+                    value: AlarmType.location,
+                    icon: const Icon(Icons.location_on_rounded, size: 18),
+                    label: Text(l10n.t('by_location')),
+                  ),
+                  ButtonSegment(
+                    value: AlarmType.time,
+                    icon: const Icon(Icons.alarm_rounded, size: 18),
+                    label: Text(l10n.t('by_time')),
+                  ),
+                ],
+                selected: {_alarmType},
+                onSelectionChanged: (s) {
+                  setState(() => _alarmType = s.first);
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
           TextField(
             controller: _labelController,
             decoration: InputDecoration(
@@ -267,36 +321,70 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _SectionCard(
-            title: l10n.t('target_location'),
-            child: ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: AppTheme.accentSoft,
-                  borderRadius: BorderRadius.circular(12),
+          if (_alarmType == AlarmType.location)
+            _SectionCard(
+              title: l10n.t('target_location'),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.map_rounded, color: AppTheme.accent),
                 ),
-                child: const Icon(Icons.map_rounded, color: AppTheme.accent),
-              ),
-              title: Text(
-                displayLocation,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              subtitle: Text(
-                '${l10n.t('trigger_within')} ${_radiusMeters >= 1000 ? '${(_radiusMeters / 1000).toStringAsFixed(1)} km' : '${_radiusMeters.round()} m'} · '
-                '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: AppTheme.textSecondaryOf(context),
+                title: Text(
+                  displayLocation,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
+                subtitle: Text(
+                  '${l10n.t('trigger_within')} ${_radiusMeters >= 1000 ? '${(_radiusMeters / 1000).toStringAsFixed(1)} km' : '${_radiusMeters.round()} m'} · '
+                  '${_latitude.toStringAsFixed(4)}, ${_longitude.toStringAsFixed(4)}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondaryOf(context),
+                  ),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _openMapPicker(l10n),
               ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => _openMapPicker(l10n),
+            )
+          else
+            _SectionCard(
+              title: l10n.t('target_time'),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppTheme.accentSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child:
+                      const Icon(Icons.alarm_rounded, color: AppTheme.accent),
+                ),
+                title: Text(
+                  _timeOfDay.format(context),
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.accent,
+                  ),
+                ),
+                subtitle: Text(
+                  l10n.t('pick_time'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppTheme.textSecondaryOf(context),
+                  ),
+                ),
+                trailing: const Icon(Icons.edit_rounded),
+                onTap: _pickTime,
+              ),
             ),
-          ),
           const SizedBox(height: 14),
           _SectionCard(
             title: l10n.t('dismissal_tasks'),

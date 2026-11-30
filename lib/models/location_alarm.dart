@@ -3,6 +3,11 @@ import 'dart:math' as math;
 import '../l10n/app_localizations.dart';
 import 'mission_config.dart';
 
+enum AlarmType {
+  location,
+  time,
+}
+
 enum AlarmSound {
   classic,
   digital,
@@ -58,11 +63,15 @@ enum TriggerMode {
 
 class LocationAlarm {
   final String id;
+  final AlarmType alarmType;
   final String label;
   final String locationName;
   final double latitude;
   final double longitude;
   final double radiusMeters;
+  final int hour;
+  final int minute;
+  final String? lastTriggeredMinuteKey;
   final bool isEnabled;
   final TriggerMode triggerMode;
 
@@ -85,11 +94,15 @@ class LocationAlarm {
 
   const LocationAlarm({
     required this.id,
+    this.alarmType = AlarmType.location,
     required this.label,
-    required this.locationName,
-    required this.latitude,
-    required this.longitude,
+    this.locationName = '',
+    this.latitude = 0,
+    this.longitude = 0,
     this.radiusMeters = 300,
+    this.hour = 7,
+    this.minute = 0,
+    this.lastTriggeredMinuteKey,
     this.isEnabled = true,
     this.triggerMode = TriggerMode.onEnterRecurring,
     this.activeDays = const [],
@@ -107,6 +120,9 @@ class LocationAlarm {
     this.lastTriggeredAt,
   });
 
+  bool get isTimeAlarm => alarmType == AlarmType.time;
+  bool get isLocationAlarm => alarmType == AlarmType.location;
+
   bool isActiveOnDay(DateTime date) {
     if (activeDays.isEmpty) return true;
     return activeDays.contains(date.weekday);
@@ -115,6 +131,29 @@ class LocationAlarm {
   bool isSnoozedAt(DateTime now) {
     if (snoozedUntil == null) return false;
     return now.isBefore(snoozedUntil!);
+  }
+
+  String get formattedTime {
+    final h12 = hour % 12 == 0 ? 12 : hour % 12;
+    final mm = minute.toString().padLeft(2, '0');
+    final period = hour < 12 ? 'AM' : 'PM';
+    return '$h12:$mm $period';
+  }
+
+  DateTime? nextTimeTrigger(DateTime now) {
+    if (!isTimeAlarm || !isEnabled) return null;
+    if (snoozedUntil != null && snoozedUntil!.isAfter(now)) {
+      return snoozedUntil;
+    }
+    for (var offset = 0; offset < 8; offset++) {
+      final day = DateTime(now.year, now.month, now.day)
+          .add(Duration(days: offset));
+      final candidate = DateTime(day.year, day.month, day.day, hour, minute);
+      if (candidate.isAfter(now) && isActiveOnDay(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   /// Computes great-circle Haversine distance in meters.
@@ -178,11 +217,16 @@ class LocationAlarm {
 
   LocationAlarm copyWith({
     String? id,
+    AlarmType? alarmType,
     String? label,
     String? locationName,
     double? latitude,
     double? longitude,
     double? radiusMeters,
+    int? hour,
+    int? minute,
+    String? lastTriggeredMinuteKey,
+    bool clearLastTriggeredMinuteKey = false,
     bool? isEnabled,
     TriggerMode? triggerMode,
     List<int>? activeDays,
@@ -203,11 +247,17 @@ class LocationAlarm {
   }) {
     return LocationAlarm(
       id: id ?? this.id,
+      alarmType: alarmType ?? this.alarmType,
       label: label ?? this.label,
       locationName: locationName ?? this.locationName,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       radiusMeters: radiusMeters ?? this.radiusMeters,
+      hour: hour ?? this.hour,
+      minute: minute ?? this.minute,
+      lastTriggeredMinuteKey: clearLastTriggeredMinuteKey
+          ? null
+          : (lastTriggeredMinuteKey ?? this.lastTriggeredMinuteKey),
       isEnabled: isEnabled ?? this.isEnabled,
       triggerMode: triggerMode ?? this.triggerMode,
       activeDays: activeDays ?? this.activeDays,
@@ -231,11 +281,15 @@ class LocationAlarm {
   Map<String, dynamic> toJson() {
     return {
       'id': id,
+      'alarmType': alarmType.name,
       'label': label,
       'locationName': locationName,
       'latitude': latitude,
       'longitude': longitude,
       'radiusMeters': radiusMeters,
+      'hour': hour,
+      'minute': minute,
+      'lastTriggeredMinuteKey': lastTriggeredMinuteKey,
       'isEnabled': isEnabled,
       'triggerMode': triggerMode.name,
       'activeDays': activeDays,
@@ -257,11 +311,18 @@ class LocationAlarm {
   factory LocationAlarm.fromJson(Map<String, dynamic> json) {
     return LocationAlarm(
       id: json['id'] as String,
+      alarmType: AlarmType.values.firstWhere(
+        (e) => e.name == json['alarmType'],
+        orElse: () => AlarmType.location,
+      ),
       label: json['label'] as String? ?? 'Location Alarm',
       locationName: json['locationName'] as String? ?? '',
-      latitude: (json['latitude'] as num).toDouble(),
-      longitude: (json['longitude'] as num).toDouble(),
+      latitude: (json['latitude'] as num?)?.toDouble() ?? 0,
+      longitude: (json['longitude'] as num?)?.toDouble() ?? 0,
       radiusMeters: (json['radiusMeters'] as num?)?.toDouble() ?? 300,
+      hour: (json['hour'] as num?)?.toInt() ?? 7,
+      minute: (json['minute'] as num?)?.toInt() ?? 0,
+      lastTriggeredMinuteKey: json['lastTriggeredMinuteKey'] as String?,
       isEnabled: json['isEnabled'] as bool? ?? true,
       triggerMode: TriggerMode.values.firstWhere(
         (e) => e.name == json['triggerMode'],

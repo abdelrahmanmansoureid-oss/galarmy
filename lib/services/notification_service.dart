@@ -129,12 +129,21 @@ class NotificationService {
       interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
+    final title = alarm.isTimeAlarm
+        ? '⏰ ${alarm.formattedTime} · ${alarm.label}'
+        : '📍 Arrived: ${alarm.label}';
+    final body = alarm.isTimeAlarm
+        ? (alarm.missions.isEmpty
+            ? 'Time alarm ringing. Tap to dismiss.'
+            : 'Complete ${alarm.missions.length} task(s) to stop!')
+        : (alarm.missions.isEmpty
+            ? 'You entered ${alarm.locationName}. Tap to dismiss.'
+            : 'You entered ${alarm.locationName}. Complete ${alarm.missions.length} task(s) to stop!');
+
     await _plugin.show(
       alarmNotificationId,
-      '📍 Arrived: ${alarm.label}',
-      alarm.missions.isEmpty
-          ? 'You entered ${alarm.locationName}. Tap to dismiss.'
-          : 'You entered ${alarm.locationName}. Complete ${alarm.missions.length} task(s) to stop!',
+      title,
+      body,
       NotificationDetails(android: androidDetails, iOS: iosDetails),
       payload: alarm.id,
     );

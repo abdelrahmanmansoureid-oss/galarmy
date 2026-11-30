@@ -12,6 +12,7 @@ import '../services/geofence_evaluator.dart';
 import '../services/geofence_service.dart';
 import '../services/google_backup_service.dart';
 import '../services/notification_service.dart';
+import '../services/time_alarm_evaluator.dart';
 
 class AlarmController extends ChangeNotifier {
   final AlarmStorageService _storage;
@@ -31,6 +32,7 @@ class AlarmController extends ChangeNotifier {
   bool _isSyncingGoogle = false;
 
   StreamSubscription<Position>? _foregroundPosSub;
+  Timer? _timeCheckTimer;
   StreamSubscription<Map<String, dynamic>?>? _bgTriggerSub;
   StreamSubscription<Map<String, dynamic>?>? _bgPosSub;
   StreamSubscription<String>? _notifTapSub;
@@ -63,6 +65,10 @@ class AlarmController extends ChangeNotifier {
   bool get isGoogleSignedIn => _googleBackup.isSignedIn;
 
   bool get hasAnyEnabledAlarm => _alarms.any((a) => a.isEnabled);
+  bool get hasAnyEnabledLocationAlarm =>
+      _alarms.any((a) => a.isEnabled && a.isLocationAlarm);
+  bool get hasAnyEnabledTimeAlarm =>
+      _alarms.any((a) => a.isEnabled && a.isTimeAlarm);
 
   bool get hasBackgroundPermission =>
       _permission == LocationPermission.always;
@@ -122,7 +128,8 @@ class AlarmController extends ChangeNotifier {
       await _syncAndOpenRingingAlarm(pendingRingingId, startAudioLocally: true);
     }
 
-    if (hasAnyEnabledAlarm && hasAnyLocationPermission) {
+    if (hasAnyEnabledTimeAlarm ||
+        (hasAnyEnabledLocationAlarm && hasAnyLocationPermission)) {
       await startMonitoring();
     }
 
@@ -136,7 +143,7 @@ class AlarmController extends ChangeNotifier {
       _permission = await Geolocator.checkPermission();
       if (hasAnyLocationPermission && _locationServiceEnabled) {
         _currentPosition ??= await Geolocator.getLastKnownPosition();
-        if (hasAnyEnabledAlarm && !_isMonitoring) {
+        if (hasAnyEnabledLocationAlarm) {
           await startMonitoring();
         }
       }
@@ -266,29 +273,42 @@ class AlarmController extends ChangeNotifier {
   }
 
   Future<void> startMonitoring() async {
-    if (!hasAnyLocationPermission) return;
+    final canTrackLocation = hasAnyLocationPermission && hasAnyEnabledLocationAlarm;
+    if (!hasAnyEnabledTimeAlarm && !canTrackLocation) return;
 
     try {
       await _geofence.startMonitoring();
     } catch (_) {}
-    await _foregroundPosSub?.cancel();
 
-    _foregroundPosSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 15,
-      ),
-    ).listen((pos) async {
-      _currentPosition = pos;
-      await _evaluateForegroundPosition(pos.latitude, pos.longitude);
-      notifyListeners();
-    });
+    _timeCheckTimer?.cancel();
+    if (hasAnyEnabledTimeAlarm) {
+      _timeCheckTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        _evaluateForegroundTime();
+      });
+    }
+
+    await _foregroundPosSub?.cancel();
+    _foregroundPosSub = null;
+    if (canTrackLocation) {
+      _foregroundPosSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          distanceFilter: 15,
+        ),
+      ).listen((pos) async {
+        _currentPosition = pos;
+        await _evaluateForegroundPosition(pos.latitude, pos.longitude);
+        notifyListeners();
+      });
+    }
 
     _isMonitoring = true;
     notifyListeners();
   }
 
   Future<void> stopMonitoring() async {
+    _timeCheckTimer?.cancel();
+    _timeCheckTimer = null;
     await _foregroundPosSub?.cancel();
     _foregroundPosSub = null;
     try {
@@ -296,6 +316,24 @@ class AlarmController extends ChangeNotifier {
     } catch (_) {}
     _isMonitoring = false;
     notifyListeners();
+  }
+
+  Future<void> _evaluateForegroundTime() async {
+    if (_activeRingingAlarm != null) return;
+    final result = TimeAlarmEvaluator.evaluate(
+      alarms: _alarms,
+      now: DateTime.now(),
+    );
+
+    if (result.hasChanges) {
+      _alarms = result.updatedAlarms;
+      await _storage.saveAlarms(_alarms);
+    }
+
+    final triggered = result.triggeredAlarm;
+    if (triggered != null) {
+      await _triggerAlarmLocally(triggered);
+    }
   }
 
   Future<void> _evaluateForegroundPosition(double lat, double lng) async {
@@ -374,24 +412,29 @@ class AlarmController extends ChangeNotifier {
     await dismissActiveAlarm();
   }
 
+  Future<void> _syncMonitoringState() async {
+    final shouldMonitor = hasAnyEnabledTimeAlarm ||
+        (hasAnyEnabledLocationAlarm && hasAnyLocationPermission);
+    if (shouldMonitor) {
+      await startMonitoring();
+    } else if (_isMonitoring) {
+      await stopMonitoring();
+    }
+  }
+
   Future<void> addAlarm(LocationAlarm alarm) async {
     _alarms = [alarm, ..._alarms];
     await _storage.saveAlarms(_alarms);
-    if (alarm.isEnabled && hasAnyLocationPermission && !_isMonitoring) {
-      await startMonitoring();
-    }
+    await _syncMonitoringState();
     notifyListeners();
     _autoSyncInBackground();
   }
 
   Future<void> updateAlarm(LocationAlarm updated) async {
-    _alarms = _alarms.map((a) => a.id == updated.id ? updated : a).toList();
+    final cleaned = updated.copyWith(clearLastTriggeredMinuteKey: true);
+    _alarms = _alarms.map((a) => a.id == cleaned.id ? cleaned : a).toList();
     await _storage.saveAlarms(_alarms);
-    if (hasAnyEnabledAlarm && hasAnyLocationPermission && !_isMonitoring) {
-      await startMonitoring();
-    } else if (!hasAnyEnabledAlarm && _isMonitoring) {
-      await stopMonitoring();
-    }
+    await _syncMonitoringState();
     notifyListeners();
     _autoSyncInBackground();
   }
@@ -403,16 +446,13 @@ class AlarmController extends ChangeNotifier {
           isEnabled: enabled,
           wasInsideZone: false,
           clearSnooze: true,
+          clearLastTriggeredMinuteKey: true,
         );
       }
       return a;
     }).toList();
     await _storage.saveAlarms(_alarms);
-    if (hasAnyEnabledAlarm && hasAnyLocationPermission && !_isMonitoring) {
-      await startMonitoring();
-    } else if (!hasAnyEnabledAlarm && _isMonitoring) {
-      await stopMonitoring();
-    }
+    await _syncMonitoringState();
     notifyListeners();
     _autoSyncInBackground();
   }
@@ -420,14 +460,13 @@ class AlarmController extends ChangeNotifier {
   Future<void> deleteAlarm(String alarmId) async {
     _alarms = _alarms.where((a) => a.id != alarmId).toList();
     await _storage.saveAlarms(_alarms);
-    if (!hasAnyEnabledAlarm && _isMonitoring) {
-      await stopMonitoring();
-    }
+    await _syncMonitoringState();
     notifyListeners();
     _autoSyncInBackground();
   }
 
   double? distanceTo(LocationAlarm alarm) {
+    if (alarm.isTimeAlarm) return null;
     final pos = _currentPosition;
     if (pos == null) return null;
     return alarm.distanceFrom(pos.latitude, pos.longitude);
@@ -435,6 +474,7 @@ class AlarmController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _timeCheckTimer?.cancel();
     _foregroundPosSub?.cancel();
     _bgTriggerSub?.cancel();
     _bgPosSub?.cancel();

@@ -28,6 +28,10 @@ class GeofenceEvaluator {
     final updated = <LocationAlarm>[];
 
     for (final alarm in alarms) {
+      if (!alarm.isLocationAlarm) {
+        updated.add(alarm);
+        continue;
+      }
       if (!alarm.isEnabled) {
         if (alarm.wasInsideZone || alarm.snoozedUntil != null) {
           hasChanges = true;

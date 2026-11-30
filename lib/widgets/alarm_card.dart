@@ -30,11 +30,30 @@ class AlarmCard extends StatelessWidget {
     return '${meters.round()} m ${l10n.t('away')}';
   }
 
+  String? _formatNextRing(AppLocalizations l10n) {
+    final next = alarm.nextTimeTrigger(DateTime.now());
+    if (next == null) return null;
+    final diff = next.difference(DateTime.now());
+    final days = diff.inDays;
+    final hours = diff.inHours % 24;
+    final mins = diff.inMinutes % 60;
+    if (days > 0) {
+      return '${l10n.t('rings_in')} ${days}d ${hours}h';
+    }
+    if (hours > 0) {
+      return '${l10n.t('rings_in')} ${hours}h ${mins}m';
+    }
+    final displayMins = mins < 1 ? 1 : mins;
+    return '${l10n.t('rings_in')} ${displayMins}m';
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isTime = alarm.isTimeAlarm;
     final isInside =
-        distanceMeters != null && distanceMeters! <= alarm.radiusMeters;
+        !isTime && distanceMeters != null && distanceMeters! <= alarm.radiusMeters;
+    final nextRingText = isTime ? _formatNextRing(l10n) : null;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
@@ -59,7 +78,7 @@ class AlarmCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Icon(
-                      Icons.location_on_rounded,
+                      isTime ? Icons.alarm_rounded : Icons.location_on_rounded,
                       color: alarm.isEnabled
                           ? (isInside ? AppTheme.radarGreen : AppTheme.accent)
                           : AppTheme.textSecondaryOf(context),
@@ -81,17 +100,29 @@ class AlarmCard extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
-                          alarm.locationName.isNotEmpty
-                              ? alarm.locationName
-                              : '${alarm.latitude.toStringAsFixed(4)}, ${alarm.longitude.toStringAsFixed(4)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppTheme.textSecondaryOf(context),
+                        if (isTime)
+                          Text(
+                            alarm.formattedTime,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: alarm.isEnabled
+                                  ? AppTheme.accent
+                                  : AppTheme.textSecondaryOf(context),
+                            ),
+                          )
+                        else
+                          Text(
+                            alarm.locationName.isNotEmpty
+                                ? alarm.locationName
+                                : '${alarm.latitude.toStringAsFixed(4)}, ${alarm.longitude.toStringAsFixed(4)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppTheme.textSecondaryOf(context),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -106,20 +137,33 @@ class AlarmCard extends StatelessWidget {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  _Badge(
-                    icon: Icons.radar_rounded,
-                    text: '${l10n.t('radius')} ${alarm.formattedRadius}',
-                  ),
+                  if (isTime) ...[
+                    _Badge(
+                      icon: Icons.schedule_rounded,
+                      text: l10n.t('by_time'),
+                    ),
+                    if (nextRingText != null)
+                      _Badge(
+                        icon: Icons.notifications_active_outlined,
+                        text: nextRingText,
+                        highlight: alarm.isEnabled,
+                      ),
+                  ] else ...[
+                    _Badge(
+                      icon: Icons.radar_rounded,
+                      text: '${l10n.t('radius')} ${alarm.formattedRadius}',
+                    ),
+                    if (distanceMeters != null)
+                      _Badge(
+                        icon: Icons.near_me_rounded,
+                        text: _formatDistance(distanceMeters!, l10n),
+                        highlight: isInside && alarm.isEnabled,
+                      ),
+                  ],
                   _Badge(
                     icon: Icons.calendar_today_rounded,
                     text: alarm.localizedDaysSummary(l10n),
                   ),
-                  if (distanceMeters != null)
-                    _Badge(
-                      icon: Icons.near_me_rounded,
-                      text: _formatDistance(distanceMeters!, l10n),
-                      highlight: isInside && alarm.isEnabled,
-                    ),
                 ],
               ),
               const SizedBox(height: 12),

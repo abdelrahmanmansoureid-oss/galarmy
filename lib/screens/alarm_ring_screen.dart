@@ -128,7 +128,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                                   color: AppTheme.accent, size: 22),
                               const SizedBox(width: 8),
                               Text(
-                                l10n.t('arrived_header'),
+                                alarm.isTimeAlarm
+                                    ? l10n.t('time_alarm_header')
+                                    : l10n.t('arrived_header'),
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w800,
@@ -139,6 +141,17 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                             ],
                           ),
                           const SizedBox(height: 8),
+                          if (alarm.isTimeAlarm) ...[
+                            Text(
+                              alarm.formattedTime,
+                              style: const TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.w900,
+                                color: AppTheme.accent,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                          ],
                           Text(
                             alarm.label,
                             textAlign: TextAlign.center,
@@ -150,7 +163,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            alarm.locationName,
+                            alarm.isTimeAlarm
+                                ? l10n.t('time_to_ring')
+                                : alarm.locationName,
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,

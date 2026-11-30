@@ -9,6 +9,7 @@ import 'alarm_audio_service.dart';
 import 'alarm_storage_service.dart';
 import 'geofence_evaluator.dart';
 import 'notification_service.dart';
+import 'time_alarm_evaluator.dart';
 
 @pragma('vm:entry-point')
 void onBackgroundServiceStart(ServiceInstance service) async {
@@ -21,8 +22,17 @@ void onBackgroundServiceStart(ServiceInstance service) async {
   await notifications.initialize();
 
   StreamSubscription<Position>? positionSub;
+  Timer? timeCheckTimer;
+
+  Future<void> triggerInBg(triggered) async {
+    await storage.setRingingAlarmId(triggered.id);
+    await notifications.showAlarmNotification(triggered);
+    await audio.startAlarm(triggered);
+    service.invoke('alarm_triggered', {'alarmId': triggered.id});
+  }
 
   service.on('stop_service').listen((_) async {
+    timeCheckTimer?.cancel();
     await positionSub?.cancel();
     await audio.dispose();
     await service.stopSelf();
@@ -33,40 +43,66 @@ void onBackgroundServiceStart(ServiceInstance service) async {
     await notifications.cancelAlarmNotification();
   });
 
-  final locationSettings = const LocationSettings(
-    accuracy: LocationAccuracy.high,
-    distanceFilter: 20,
-  );
+  timeCheckTimer = Timer.periodic(const Duration(seconds: 10), (_) async {
+    final activeId = await storage.getRingingAlarmId(reload: true);
+    if (activeId != null) return;
 
-  positionSub = Geolocator.getPositionStream(locationSettings: locationSettings)
-      .listen((position) async {
     final alarms = await storage.loadAlarms(reload: true);
     if (alarms.isEmpty) return;
 
-    final result = GeofenceEvaluator.evaluate(
+    final res = TimeAlarmEvaluator.evaluate(
       alarms: alarms,
-      latitude: position.latitude,
-      longitude: position.longitude,
       now: DateTime.now(),
     );
-
-    if (result.hasChanges) {
-      await storage.saveAlarms(result.updatedAlarms);
+    if (res.hasChanges) {
+      await storage.saveAlarms(res.updatedAlarms);
     }
-
-    service.invoke('position_update', {
-      'latitude': position.latitude,
-      'longitude': position.longitude,
-    });
-
-    final triggered = result.triggeredAlarm;
-    if (triggered != null) {
-      await storage.setRingingAlarmId(triggered.id);
-      await notifications.showAlarmNotification(triggered);
-      await audio.startAlarm(triggered);
-      service.invoke('alarm_triggered', {'alarmId': triggered.id});
+    if (res.triggeredAlarm != null) {
+      await triggerInBg(res.triggeredAlarm);
     }
   });
+
+  try {
+    final perm = await Geolocator.checkPermission();
+    if (perm == LocationPermission.always ||
+        perm == LocationPermission.whileInUse) {
+      const locationSettings = LocationSettings(
+        accuracy: LocationAccuracy.high,
+        distanceFilter: 20,
+      );
+
+      positionSub =
+          Geolocator.getPositionStream(locationSettings: locationSettings)
+              .listen(
+        (position) async {
+          final alarms = await storage.loadAlarms(reload: true);
+          if (alarms.isEmpty) return;
+
+          final result = GeofenceEvaluator.evaluate(
+            alarms: alarms,
+            latitude: position.latitude,
+            longitude: position.longitude,
+            now: DateTime.now(),
+          );
+
+          if (result.hasChanges) {
+            await storage.saveAlarms(result.updatedAlarms);
+          }
+
+          service.invoke('position_update', {
+            'latitude': position.latitude,
+            'longitude': position.longitude,
+          });
+
+          final triggered = result.triggeredAlarm;
+          if (triggered != null) {
+            await triggerInBg(triggered);
+          }
+        },
+        onError: (_) {},
+      );
+    }
+  } catch (_) {}
 }
 
 @pragma('vm:entry-point')
@@ -90,7 +126,7 @@ class GeofenceService {
         notificationChannelId: NotificationService.trackingChannelId,
         initialNotificationTitle: 'Galarmy Radar Active',
         initialNotificationContent:
-            'Monitoring your location for arrival alarms.',
+            'Monitoring your location and scheduled alarms.',
         foregroundServiceNotificationId:
             NotificationService.trackingNotificationId,
         foregroundServiceTypes: [
