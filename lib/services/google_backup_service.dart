@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:extension_google_sign_in_as_googleapis_auth/extension_google_sign_in_as_googleapis_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
@@ -37,12 +38,25 @@ class GoogleBackupService {
   static const String androidPackageName = 'com.galarmy.galarmy';
   static const String androidDebugSha1 =
       '18:DC:35:73:7E:97:24:95:E8:F3:CF:F0:95:C9:91:FE:BB:44:EE:66';
+  static const MethodChannel _configChannel =
+      MethodChannel('com.galarmy.galarmy/config');
 
   GoogleSignIn? _googleSignIn;
   GoogleSignInAccount? _currentUser;
 
   GoogleSignInAccount? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
+
+  Future<bool> _hasIosGoogleConfig() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return true;
+    try {
+      final configured =
+          await _configChannel.invokeMethod<bool>('hasGoogleSignInConfig');
+      return configured ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   GoogleSignIn? _ensureClient() {
     if (_googleSignIn != null) return _googleSignIn;
@@ -58,6 +72,7 @@ class GoogleBackupService {
 
   Future<GoogleSignInAccount?> trySilentSignIn() async {
     try {
+      if (!await _hasIosGoogleConfig()) return null;
       final client = _ensureClient();
       if (client == null) return null;
       _currentUser = await client.signInSilently();
@@ -68,6 +83,13 @@ class GoogleBackupService {
   }
 
   Future<GoogleSignInOutcome> signIn() async {
+    if (!await _hasIosGoogleConfig()) {
+      return const GoogleSignInOutcome(
+        errorMessage:
+            'Google Sign-In on iOS requires GIDClientID and its reversed URL scheme in Info.plist. Use Export/Restore Backup File below in the meantime.',
+      );
+    }
+
     final client = _ensureClient();
     if (client == null) {
       return const GoogleSignInOutcome(
