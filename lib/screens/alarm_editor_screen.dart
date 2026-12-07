@@ -752,26 +752,21 @@ class _AlarmEditorScreenState extends State<AlarmEditorScreen> {
                 ),
                 const SizedBox(height: 8),
                 Divider(color: AppTheme.borderOf(context)),
-                Row(
-                  children: [
-                    Icon(Icons.volume_up_rounded,
-                        size: 20, color: AppTheme.textSecondaryOf(context)),
-                    Expanded(
-                      child: Slider(
-                        value: _volume,
-                        min: 0.2,
-                        max: 1.0,
-                        onChanged: (v) => setState(() => _volume = v),
-                      ),
-                    ),
-                    Text('${(_volume * 100).round()}%'),
-                  ],
-                ),
-                SwitchListTile(
+                ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(l10n.t('gradual_volume')),
-                  value: _gradualVolume,
-                  onChanged: (v) => setState(() => _gradualVolume = v),
+                  leading: const Icon(Icons.volume_up_rounded,
+                      color: AppTheme.accent),
+                  title: Text(
+                    l10n.t('max_volume_locked_title'),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    l10n.t('max_volume_locked_sub'),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppTheme.textSecondaryOf(context),
+                    ),
+                  ),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

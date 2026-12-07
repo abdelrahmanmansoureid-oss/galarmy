@@ -35,6 +35,8 @@ class AlarmController extends ChangeNotifier {
   bool _isMonitoring = false;
   bool _isLoading = true;
   bool _isSyncingGoogle = false;
+  bool _disposed = false;
+  Future<void>? _refreshPermissionsFuture;
 
   StreamSubscription<Position>? _foregroundPosSub;
   Timer? _timeCheckTimer;
@@ -94,7 +96,6 @@ class AlarmController extends ChangeNotifier {
     _settings = await _storage.loadSettings();
     _alarms = await _storage.loadAlarms();
     await refreshPermissionStatus();
-    await _googleBackup.trySilentSignIn();
 
     try {
       _bgTriggerSub = _geofence.onAlarmTriggered.listen((event) async {
@@ -144,9 +145,28 @@ class AlarmController extends ChangeNotifier {
 
     _isLoading = false;
     notifyListeners();
+
+    if (_settings.autoSyncGoogle || _settings.lastSyncedAt != null) {
+      unawaited(
+        Future<void>.delayed(const Duration(seconds: 2), () async {
+          if (_disposed) return;
+          final account = await _googleBackup.trySilentSignIn();
+          if (!_disposed && account != null) {
+            notifyListeners();
+          }
+        }),
+      );
+    }
   }
 
-  Future<void> refreshPermissionStatus() async {
+  Future<void> refreshPermissionStatus() {
+    return _refreshPermissionsFuture ??=
+        _doRefreshPermissionStatus().whenComplete(() {
+      _refreshPermissionsFuture = null;
+    });
+  }
+
+  Future<void> _doRefreshPermissionStatus() async {
     try {
       _locationServiceEnabled = await Geolocator.isLocationServiceEnabled();
       _permission = await Geolocator.checkPermission();
@@ -167,7 +187,9 @@ class AlarmController extends ChangeNotifier {
     } catch (_) {
       // Safe fallback on unsupported desktop test runners.
     }
-    notifyListeners();
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   Future<bool> requestLocationAndNotificationPermissions() async {
@@ -455,6 +477,8 @@ class AlarmController extends ChangeNotifier {
     _activeRingingAlarm = match;
     if (startAudioLocally && !_audio.isRinging) {
       await _audio.startAlarm(match);
+    } else {
+      await _audio.lockDeviceVolume();
     }
     notifyListeners();
   }
@@ -563,6 +587,7 @@ class AlarmController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _timeCheckTimer?.cancel();
     _foregroundPosSub?.cancel();
     _bgTriggerSub?.cancel();

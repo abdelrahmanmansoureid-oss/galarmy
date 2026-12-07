@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -180,6 +181,30 @@ class _AlarmRingScreenState extends State<AlarmRingScreen>
                   },
                 ),
                 const SizedBox(height: 18),
+                // iOS: show a persistent notice since Apple does not allow
+                // apps to programmatically set system volume on iOS 7+.
+                if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.withValues(alpha: 0.15),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                          color: Colors.orange.withValues(alpha: 0.5)),
+                    ),
+                    child: Text(
+                      l10n.t('ios_volume_warning'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.orange,
+                      ),
+                    ),
+                  ),
                 if (hasMissions && currentMission != null) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(

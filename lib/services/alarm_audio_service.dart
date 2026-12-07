@@ -2,9 +2,17 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:vibration/vibration.dart';
 
 import '../models/location_alarm.dart';
+
+/// MethodChannel used to lock/unlock device volume on Android.
+/// On iOS this is a no-op (Apple does not allow apps to set system volume
+/// programmatically since iOS 7) – the audio player is kept at max internal
+/// gain (1.0) and the ring screen shows a warning banner instead.
+const _volumeChannel = MethodChannel('com.galarmy.galarmy/volume');
 
 class AlarmAudioService {
   AudioPlayer? _player;
@@ -29,9 +37,7 @@ class AlarmAudioService {
         ),
         iOS: AudioContextIOS(
           category: AVAudioSessionCategory.playback,
-          options: const {
-            AVAudioSessionOptions.mixWithOthers,
-          },
+          options: const {},
         ),
       ),
     );
@@ -47,40 +53,61 @@ class AlarmAudioService {
     return AssetSource(sound.assetPath);
   }
 
+  /// Lock device volume to maximum so the user cannot silence the alarm.
+  /// Android: delegates to MainActivity via MethodChannel.
+  /// iOS: Apple does not allow programmatic volume changes – we just ensure
+  ///       the audio player itself is at full gain.
+  Future<void> lockDeviceVolume() async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _volumeChannel.invokeMethod<void>('lockVolume');
+      } catch (_) {}
+    }
+  }
+
+  /// Restore volume to whatever it was before the alarm started.
+  Future<void> unlockDeviceVolume() async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _volumeChannel.invokeMethod<void>('unlockVolume');
+      } catch (_) {}
+    }
+  }
+
   Future<void> startAlarm(LocationAlarm alarm) async {
     await stopAlarm();
     _isRinging = true;
 
+    // Lock device volume BEFORE starting audio so user cannot lower it.
+    await lockDeviceVolume();
+
     await _configureAlarmAudioContext();
     await _audioPlayer.setReleaseMode(ReleaseMode.loop);
 
-    final targetVolume = alarm.volume.clamp(0.1, 1.0);
-    final startVolume = alarm.gradualVolume ? 0.15 : targetVolume;
-    await _audioPlayer.setVolume(startVolume);
+    // Always start at full 1.0 volume and enforce max device volume.
+    await _audioPlayer.setVolume(1.0);
     await _audioPlayer.play(_resolveSource(alarm.sound, alarm.customSoundPath));
 
     // Backup loop listener in case a platform/codec fires completion even in loop mode.
     _completeSub = _audioPlayer.onPlayerComplete.listen((_) async {
       if (!_isRinging) return;
       try {
+        await _audioPlayer.setVolume(1.0);
         await _audioPlayer
             .play(_resolveSource(alarm.sound, alarm.customSoundPath));
       } catch (_) {}
     });
 
-    if (alarm.gradualVolume && targetVolume > startVolume) {
-      const steps = 15;
-      var currentStep = 0;
-      _rampTimer = Timer.periodic(const Duration(seconds: 1), (timer) async {
-        currentStep++;
-        final nextVol =
-            startVolume + ((targetVolume - startVolume) * (currentStep / steps));
-        await _audioPlayer.setVolume(nextVol.clamp(0.1, 1.0));
-        if (currentStep >= steps) {
-          timer.cancel();
-        }
-      });
-    }
+    // Keep player volume at 1.0 and re-assert device volume lock while ringing.
+    _rampTimer = Timer.periodic(const Duration(seconds: 1), (_) async {
+      if (!_isRinging) return;
+      await lockDeviceVolume();
+      try {
+        await _audioPlayer.setVolume(1.0);
+      } catch (_) {}
+    });
 
     if (alarm.vibrate) {
       await _startVibrationLoop();
@@ -136,6 +163,8 @@ class AlarmAudioService {
     try {
       await Vibration.cancel();
     } catch (_) {}
+    // Restore device volume after alarm is dismissed / snoozed.
+    await unlockDeviceVolume();
   }
 
   Future<void> dispose() async {
